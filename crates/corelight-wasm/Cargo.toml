@@ -1,0 +1,14 @@
+[package]
+name = "corelight-wasm"
+description = "wasm-bindgen bindings exposing corelight-core to a web front end"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+corelight-core.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "0.2"

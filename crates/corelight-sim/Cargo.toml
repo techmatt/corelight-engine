@@ -1,0 +1,10 @@
+[package]
+name = "corelight-sim"
+description = "Native CLI for simulating Corelight runs at scale"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+corelight-core.workspace = true
+serde_json.workspace = true
