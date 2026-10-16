@@ -1,7 +1,7 @@
 //! Agents that play Corelight through the public API only.
 
 use corelight_core::content::content;
-use corelight_core::{apply, legal_actions, preview_end_turn, Action, GameState, Phase};
+use corelight_core::{apply, legal_actions, preview_end_turn, Action, Event, GameState, Phase, Place};
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -64,12 +64,16 @@ impl GreedyAgent {
                     if a == Action::EndTurn {
                         continue;
                     }
-                    let next = apply(s, &a).expect("legal").0;
+                    let (next, events) = apply(s, &a).expect("legal");
                     let value = Self::evaluate(&next);
                     let mut seq = seq.clone();
                     seq.push(a);
-                    // A finished battle ends the sequence.
-                    let open = next.phase == Phase::Battle;
+                    // A finished battle ends the sequence, and so does a draw:
+                    // searching past it would plan with cards not yet seen.
+                    let drew = events.iter().any(|e| {
+                        matches!(e, Event::CardDrawn { .. } | Event::CardBurned { .. } | Event::Reshuffled)
+                    });
+                    let open = next.phase == Phase::Battle && !drew;
                     children.push((value, next, seq, open));
                 }
             }
@@ -131,30 +135,39 @@ pub fn score(s: &GameState) -> f64 {
         Phase::Battle => {}
     }
     let board = &s.battle.board;
-    let outermost = board.outermost() as f64;
-    let mut value = s.core.hp as f64 * 60.0 + s.core.charge as f64 * 2.0;
-    for side in &board.sides {
-        for (c, comp) in side.compartments.iter().enumerate() {
-            // Enemies closer to the core are more dangerous.
-            let proximity = 1.0 + (outermost - c as f64) * 0.5;
-            for e in &comp.enemies {
-                value -= threat(e) * proximity;
+    let sub = &board.sub_core;
+    let mut value = s.core.hp as f64 * 60.0
+        + s.core.shield as f64 * 12.0
+        + s.core.charge as f64 * 2.0
+        + sub.hp as f64 * 3.0
+        + if sub.online { 25.0 } else { 0.0 };
+    for &place in &board.order {
+        // Enemies closer to the core are more dangerous; the core itself most.
+        let proximity = match place {
+            Place::Core => 5.0,
+            Place::SubCore => 3.0,
+            _ => 1.0 + 0.5 * (3usize.saturating_sub(board.depth(place))) as f64,
+        };
+        let enemies = board.enemies(place);
+        for e in enemies {
+            value -= threat(e) * proximity;
+        }
+        if let Place::Room(r) = place {
+            let room = &board.rooms[r as usize];
+            if room.socket.is_some() {
+                value += 6.0;
             }
-            for u in &comp.crew {
-                // Shield credit is capped so the agent does not hoard it.
+            for u in &room.crew {
                 value += (u.hp + 3 * u.attack + 3 * u.shield.min(2) + 2 * u.armor) as f64 * 0.6;
                 // Crew facing enemies are worth more than idle crew.
-                if !comp.enemies.is_empty() {
+                if !enemies.is_empty() {
                     value += 4.0;
                 }
             }
         }
-        for e in &side.core_zone {
-            value -= threat(e) * 4.0;
-        }
-        for e in &side.airlock {
-            value -= threat(e);
-        }
+    }
+    for e in &board.airlock {
+        value -= threat(e);
     }
     value
 }

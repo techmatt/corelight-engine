@@ -1,7 +1,20 @@
 {
-  "compartments_per_side": 3,
-  "crew_slots": 3,
-  "enemy_slots": 3,
+  "layout": {
+    "rooms": [
+      { "id": "junction", "name": "Junction" },
+      { "id": "corridor", "name": "Corridor" },
+      { "id": "reactor", "name": "Reactor Hall" },
+      { "id": "aux", "name": "Aux Bay" }
+    ],
+    "routes": {
+      "core": ["junction", "corridor", "reactor"],
+      "sub_core": ["junction", "aux", "sub_core"]
+    }
+  },
+  "crew_slots": 4,
+  "enemy_slots": 5,
+  "max_shield": 3,
+  "move_cost": 1,
   "core_hp": 30,
   "start_charge": 0,
   "charge_per_round": 1,

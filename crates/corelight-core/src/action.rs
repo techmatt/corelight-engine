@@ -2,17 +2,17 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{content, TargetKind};
-use crate::state::{GameState, Loc, Phase, Side, Team, Zone};
+use crate::content::{content, AbilityDef, Capability, Effect, TargetKind};
+use crate::state::{GameState, Phase, Place, Team};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Target {
     None,
     Unit { id: u32 },
-    Zone { side: Side, zone: Zone },
-    /// Where a crew card deploys: insert at `position` (0 = front).
-    Slot { side: Side, compartment: u8, position: u8 },
+    Place { place: Place },
+    /// Where a crew card deploys: insert at `position` (0 = front) of `room`.
+    Slot { room: u8, position: u8 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -20,37 +20,44 @@ pub enum Target {
 pub enum Action {
     PlayCard { hand_index: usize, target: Target },
     UseAbility { ability_index: usize, target: Target },
+    /// Move a crew member to `position` in `room` (its own room or an adjacent one).
+    MoveCrew { unit: u32, room: u8, position: u8 },
     EndTurn,
     ChooseReward { index: usize },
     SkipReward,
 }
 
-fn zone_target(loc: Loc) -> Target {
-    Target::Zone { side: loc.side, zone: loc.zone }
-}
-
-/// Every legal target of a given kind in the current battle.
-pub fn targets(state: &GameState, kind: TargetKind) -> Vec<Target> {
+/// Every target of a given kind that exists, useful or not.
+fn raw_targets(state: &GameState, kind: TargetKind) -> Vec<Target> {
     let board = &state.battle.board;
+    let place = |place| Target::Place { place };
     match kind {
         TargetKind::None => vec![Target::None],
-        TargetKind::Enemy => board.order(Team::Enemy).into_iter().map(|id| Target::Unit { id }).collect(),
-        TargetKind::Crew => board.order(Team::Crew).into_iter().map(|id| Target::Unit { id }).collect(),
-        TargetKind::Compartment => board.compartment_locs().into_iter().map(zone_target).collect(),
-        TargetKind::Zone => board.zone_locs().into_iter().map(zone_target).collect(),
+        TargetKind::Enemy => board.team_order(Team::Enemy).into_iter().map(|id| Target::Unit { id }).collect(),
+        TargetKind::Crew => board.team_order(Team::Crew).into_iter().map(|id| Target::Unit { id }).collect(),
+        TargetKind::Room => board.room_order().into_iter().map(|r| place(Place::Room(r))).collect(),
+        TargetKind::Place => board.order.iter().copied().map(place).collect(),
     }
 }
 
-/// Every free deploy slot: each compartment with room, each insert position.
+/// Targets of a kind where at least one effect would change something
+/// (docs/rules.md §7: no useless actions).
+pub fn targets(state: &GameState, kind: TargetKind, effects: &[Effect]) -> Vec<Target> {
+    raw_targets(state, kind)
+        .into_iter()
+        .filter(|t| effects.iter().any(|e| state.effect_useful(e, t)))
+        .collect()
+}
+
+/// Every free deploy slot: each room with room, each insert position.
 pub fn deploy_slots(state: &GameState) -> Vec<Target> {
     let board = &state.battle.board;
     let mut slots = Vec::new();
-    for loc in board.compartment_locs() {
-        let Zone::Compartment(compartment) = loc.zone else { continue };
-        let n = board.crew(loc).len() as u8;
+    for room in board.room_order() {
+        let n = board.rooms[room as usize].crew.len() as u8;
         if n < state.config.crew_slots {
             for position in 0..=n {
-                slots.push(Target::Slot { side: loc.side, compartment, position });
+                slots.push(Target::Slot { room, position });
             }
         }
     }
@@ -59,10 +66,61 @@ pub fn deploy_slots(state: &GameState) -> Vec<Target> {
 
 fn card_targets(state: &GameState, card_id: &str) -> Vec<Target> {
     let card = content().card(card_id);
-    match &card.tactic {
-        Some(t) => targets(state, t.target),
-        None => deploy_slots(state),
+    if let Some(t) = &card.tactic {
+        return targets(state, t.target, &t.effects);
     }
+    if card.module.is_some() {
+        // Any room whose socket does not already hold this module.
+        let board = &state.battle.board;
+        return board
+            .room_order()
+            .into_iter()
+            .filter(|&r| board.rooms[r as usize].socket.as_ref().is_none_or(|m| m.card != card.id))
+            .map(|r| Target::Place { place: Place::Room(r) })
+            .collect();
+    }
+    deploy_slots(state)
+}
+
+/// Whether an ability's charge and sub-core gate allow it now.
+fn ability_ready(state: &GameState, ability: &AbilityDef) -> bool {
+    let sub = &state.battle.board.sub_core;
+    let gated = sub
+        .capabilities
+        .iter()
+        .any(|c| matches!(c, Capability::Ability { ability: a } if *a == ability.id));
+    ability.cost <= state.core.charge && (!gated || sub.online)
+}
+
+/// Energy a move of this crew member would cost now.
+pub fn move_cost(state: &GameState, unit: u32) -> i32 {
+    match state.battle.board.unit(unit) {
+        Some(u) if u.free_move => 0,
+        _ => state.config.move_cost,
+    }
+}
+
+/// Every legal move for one crew member.
+fn crew_moves(state: &GameState, unit: u32) -> Vec<Action> {
+    let board = &state.battle.board;
+    let mut moves = Vec::new();
+    let Some((Place::Room(from), Team::Crew, index)) = board.find(unit) else { return moves };
+    if move_cost(state, unit) > state.battle.energy {
+        return moves;
+    }
+    for room in board.room_order() {
+        let n = board.rooms[room as usize].crew.len() as u8;
+        if room == from {
+            for position in (0..n).filter(|&p| p as usize != index) {
+                moves.push(Action::MoveCrew { unit, room, position });
+            }
+        } else if board.adjacent(from, room) && n < state.config.crew_slots {
+            for position in 0..=n {
+                moves.push(Action::MoveCrew { unit, room, position });
+            }
+        }
+    }
+    moves
 }
 
 /// All legal actions. Copies of the same card in hand are listed once, under
@@ -81,11 +139,14 @@ pub fn legal_actions(state: &GameState) -> Vec<Action> {
                 }
             }
             for (i, ability) in content().core_abilities.iter().enumerate() {
-                if ability.cost <= state.core.charge {
-                    for target in targets(state, ability.target) {
+                if ability_ready(state, ability) {
+                    for target in targets(state, ability.target, &ability.effects) {
                         actions.push(Action::UseAbility { ability_index: i, target });
                     }
                 }
+            }
+            for unit in b.board.team_order(Team::Crew) {
+                actions.extend(crew_moves(state, unit));
             }
             actions.push(Action::EndTurn);
         }
@@ -110,7 +171,7 @@ pub fn validate(state: &GameState, action: &Action) -> Result<(), String> {
                 return Err(format!("not enough energy for {card_id}"));
             }
             if !card_targets(state, card_id).contains(target) {
-                return Err(format!("illegal target for {card_id}: {target:?}"));
+                return Err(format!("illegal or useless target for {card_id}: {target:?}"));
             }
             Ok(())
         }
@@ -119,13 +180,20 @@ pub fn validate(state: &GameState, action: &Action) -> Result<(), String> {
                 .core_abilities
                 .get(*ability_index)
                 .ok_or("ability index out of range")?;
-            if ability.cost > state.core.charge {
-                return Err(format!("not enough charge for {}", ability.id));
+            if !ability_ready(state, ability) {
+                return Err(format!("{} is not usable now", ability.id));
             }
-            if !targets(state, ability.target).contains(target) {
-                return Err(format!("illegal target for {}: {target:?}", ability.id));
+            if !targets(state, ability.target, &ability.effects).contains(target) {
+                return Err(format!("illegal or useless target for {}: {target:?}", ability.id));
             }
             Ok(())
+        }
+        (Phase::Battle, Action::MoveCrew { unit, .. }) => {
+            if crew_moves(state, *unit).contains(action) {
+                Ok(())
+            } else {
+                Err(format!("illegal move: {action:?}"))
+            }
         }
         (Phase::Battle, Action::EndTurn) => Ok(()),
         (Phase::Reward, Action::ChooseReward { index }) if *index < state.reward_options.len() => Ok(()),

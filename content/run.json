@@ -1,21 +1,24 @@
 {
+  "sub_core": "shield_array",
   "starter_deck": [
-    "deckhand", "deckhand", "deckhand",
+    "deckhand", "deckhand",
     "marine", "marine",
     "technician",
     "blaster_shot", "blaster_shot",
     "barrier",
-    "patch_up"
+    "turret_kit",
+    "snare_mine"
   ],
   "reward_pool": [
-    "cadet", "pack_leader", "rally_cry", "muster",
+    "cadet", "pack_leader", "rally_cry",
     "reactor_tech", "overcharge", "arc_lance",
-    "heavy_trooper", "flamer", "frag_grenade", "piercing_round", "stasis_field"
+    "sharpshooter", "scout", "flamer",
+    "shield_emitter", "field_repair", "piercing_round"
   ],
   "battle_tiers": [
     ["breach_drill", "mite_tide"],
-    ["armored_push", "spore_bloom"],
-    ["siege_line", "signal_storm"],
+    ["armored_push", "sapper_raid"],
+    ["siege_line", "hunting_party"],
     ["dreadnought"]
   ]
 }

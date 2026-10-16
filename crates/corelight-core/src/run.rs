@@ -29,14 +29,15 @@ pub fn new_run_with_config(seed: u64, config: Config) -> GameState {
         draw_pile: Vec::new(),
         hand: Vec::new(),
         discard: Vec::new(),
-        board: Board::new(&config),
+        board: Board::new(&config, content().sub_core(&content().run.sub_core)),
         waves: Vec::new(),
         next_wave: 0,
         wave_timer: 0,
     };
     let mut state = GameState {
         seed,
-        core: Core { hp: config.core_hp, max_hp: config.core_hp, charge: 0 },
+        core: Core { hp: config.core_hp, max_hp: config.core_hp, charge: 0, shield: 0 },
+        sub_core: content().run.sub_core.clone(),
         config,
         rng,
         phase: Phase::Battle,
@@ -58,6 +59,7 @@ pub fn apply_mut(state: &mut GameState, action: &Action, events: &mut Vec<Event>
     match action {
         Action::PlayCard { hand_index, target } => state.play_card(*hand_index, target, events),
         Action::UseAbility { ability_index, target } => state.use_ability(*ability_index, target, events),
+        Action::MoveCrew { unit, room, position } => state.move_crew(*unit, *room, *position, events),
         Action::EndTurn => state.end_turn(events),
         Action::ChooseReward { index } => state.take_reward(Some(*index), events),
         Action::SkipReward => state.take_reward(None, events),
@@ -73,7 +75,13 @@ pub fn apply(state: &GameState, action: &Action) -> Result<(GameState, Vec<Event
     Ok((next, events))
 }
 
-/// The deterministic outcome of ending the turn now: exactly `apply(state, EndTurn)`.
+/// The deterministic outcome of ending the turn now: the round resolved by
+/// `EndTurn`, stopping before the next turn's energy refill and draw so it
+/// never reveals hidden cards.
 pub fn preview_end_turn(state: &GameState) -> Result<(GameState, Vec<Event>), String> {
-    apply(state, &Action::EndTurn)
+    validate(state, &Action::EndTurn)?;
+    let mut next = state.clone();
+    let mut events = Vec::new();
+    next.resolve_round(&mut events);
+    Ok((next, events))
 }

@@ -6,13 +6,13 @@
   },
   {
     "id": "marine", "name": "Marine", "cost": 2,
-    "text": "Crew. 9 hp, 3 attack.",
-    "crew": { "hp": 9, "attack": 3 }
+    "text": "Crew. 8 hp, 3 attack.",
+    "crew": { "hp": 8, "attack": 3 }
   },
   {
     "id": "technician", "name": "Technician", "cost": 1,
-    "text": "Crew. 3 hp, 1 attack. When it acts: +1 core charge.",
-    "crew": { "hp": 3, "attack": 1, "behaviors": [{ "type": "melee" }, { "type": "charge", "amount": 1 }] }
+    "text": "Crew. 3 hp, 1 attack. Every round: +1 core charge.",
+    "crew": { "hp": 3, "attack": 1, "behaviors": [{ "type": "attack" }, { "type": "charge", "amount": 1 }] }
   },
   {
     "id": "blaster_shot", "name": "Blaster Shot", "cost": 1,
@@ -21,18 +21,23 @@
   },
   {
     "id": "barrier", "name": "Barrier", "cost": 1,
-    "text": "Every crew in a compartment gains 1 shield.",
-    "tactic": { "target": "compartment", "effects": [{ "type": "shield", "amount": 1 }] }
+    "text": "Every crew in a room gains 1 shield.",
+    "tactic": { "target": "room", "effects": [{ "type": "shield", "amount": 1 }] }
   },
   {
-    "id": "patch_up", "name": "Patch Up", "cost": 1,
-    "text": "Heal a crew 5. Draw 1.",
-    "tactic": { "target": "crew", "effects": [{ "type": "heal", "amount": 5 }, { "type": "draw", "count": 1 }] }
+    "id": "turret_kit", "name": "Turret Kit", "cost": 1,
+    "text": "Install a turret: every round, hits the front enemy in its room for 2.",
+    "module": { "type": "turret", "damage": 2 }
+  },
+  {
+    "id": "snare_mine", "name": "Snare Mine", "cost": 1,
+    "text": "Install a trap: hits the next enemy to enter its room for 5, then rearms in 2 rounds.",
+    "module": { "type": "trap", "damage": 5, "rearm": 2 }
   },
 
   {
     "id": "cadet", "name": "Cadet", "cost": 1,
-    "text": "Crew. 3 hp, 1 attack. Squad 1: +1 attack per other crew in its compartment.",
+    "text": "Crew. 3 hp, 1 attack. Squad 1: +1 attack per other crew in its room.",
     "crew": { "hp": 3, "attack": 1, "squad": 1 }
   },
   {
@@ -42,24 +47,19 @@
   },
   {
     "id": "rally_cry", "name": "Rally Cry", "cost": 1,
-    "text": "Every crew in a compartment gains 2 attack.",
-    "tactic": { "target": "compartment", "effects": [{ "type": "buff_attack", "amount": 2 }] }
-  },
-  {
-    "id": "muster", "name": "Muster", "cost": 0,
-    "text": "Draw 2.",
-    "tactic": { "target": "none", "effects": [{ "type": "draw", "count": 2 }] }
+    "text": "Every crew in a room gains 2 attack.",
+    "tactic": { "target": "room", "effects": [{ "type": "buff_attack", "amount": 2 }] }
   },
 
   {
     "id": "reactor_tech", "name": "Reactor Tech", "cost": 2,
-    "text": "Crew. 5 hp, 1 attack. When it acts: +2 core charge.",
-    "crew": { "hp": 5, "attack": 1, "behaviors": [{ "type": "melee" }, { "type": "charge", "amount": 2 }] }
+    "text": "Crew. 5 hp, 1 attack. Every round: +2 core charge.",
+    "crew": { "hp": 5, "attack": 1, "behaviors": [{ "type": "attack" }, { "type": "charge", "amount": 2 }] }
   },
   {
     "id": "overcharge", "name": "Overcharge", "cost": 1,
-    "text": "+3 core charge.",
-    "tactic": { "target": "none", "effects": [{ "type": "gain_charge", "amount": 3 }] }
+    "text": "+3 core charge. Draw 1.",
+    "tactic": { "target": "none", "effects": [{ "type": "gain_charge", "amount": 3 }, { "type": "draw", "count": 1 }] }
   },
   {
     "id": "arc_lance", "name": "Arc Lance", "cost": 1,
@@ -68,28 +68,33 @@
   },
 
   {
-    "id": "heavy_trooper", "name": "Heavy Trooper", "cost": 3,
-    "text": "Crew. 14 hp, 4 attack, 1 armor.",
-    "crew": { "hp": 14, "attack": 4, "armor": 1 }
+    "id": "sharpshooter", "name": "Sharpshooter", "cost": 2,
+    "text": "Crew. 4 hp, 2 attack. Artillery: strikes the innermost enemies anywhere.",
+    "crew": { "hp": 4, "attack": 2, "keywords": ["artillery"] }
+  },
+  {
+    "id": "scout", "name": "Scout", "cost": 1,
+    "text": "Crew. 4 hp, 2 attack. First strike. Agile: one free move per turn.",
+    "crew": { "hp": 4, "attack": 2, "keywords": ["first_strike", "agile"] }
   },
   {
     "id": "flamer", "name": "Flamer", "cost": 2,
-    "text": "Crew. 5 hp, 2 attack. Cleave: hits every enemy in its compartment.",
-    "crew": { "hp": 5, "attack": 2, "behaviors": [{ "type": "cleave" }] }
+    "text": "Crew. 6 hp, 2 attack. Sweep: hits every enemy in its room.",
+    "crew": { "hp": 6, "attack": 2, "keywords": ["sweep"] }
   },
   {
-    "id": "frag_grenade", "name": "Frag Grenade", "cost": 1,
-    "text": "Deal 3 damage to every enemy in a compartment.",
-    "tactic": { "target": "compartment", "effects": [{ "type": "damage", "amount": 3 }] }
+    "id": "shield_emitter", "name": "Shield Emitter", "cost": 1,
+    "text": "Install a shield emitter: every round, the front crew in its room gains 1 shield.",
+    "module": { "type": "shield_emitter", "amount": 1 }
+  },
+  {
+    "id": "field_repair", "name": "Field Repair", "cost": 1,
+    "text": "Repair the sub-core for 6 (brings it online if clear). Core gains 1 shield.",
+    "tactic": { "target": "none", "effects": [{ "type": "repair_sub_core", "amount": 6 }, { "type": "core_shield", "amount": 1 }] }
   },
   {
     "id": "piercing_round", "name": "Piercing Round", "cost": 1,
     "text": "Deal 6 pierce damage to an enemy (ignores armor and shield).",
     "tactic": { "target": "enemy", "effects": [{ "type": "pierce", "amount": 6 }] }
-  },
-  {
-    "id": "stasis_field", "name": "Stasis Field", "cost": 1,
-    "text": "Delay every enemy in a compartment or core zone by 2.",
-    "tactic": { "target": "zone", "effects": [{ "type": "delay", "amount": 2 }] }
   }
 ]

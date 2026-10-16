@@ -3,24 +3,24 @@
     "id": "pulse",
     "name": "Pulse",
     "cost": 3,
-    "text": "3 damage to every enemy in compartment 1 and the core zone, both sides.",
+    "text": "3 damage to every enemy at depth 0-1 (core, sub-core, innermost room).",
     "target": "none",
     "effects": [{ "type": "damage_near_core", "amount": 3 }]
   },
   {
-    "id": "shield",
-    "name": "Shield",
+    "id": "bulwark",
+    "name": "Bulwark",
     "cost": 2,
-    "text": "Every crew in a compartment gains 1 shield.",
-    "target": "compartment",
+    "text": "Every crew in a room gains 1 shield.",
+    "target": "room",
     "effects": [{ "type": "shield", "amount": 1 }]
   },
   {
     "id": "vent",
     "name": "Vent",
     "cost": 2,
-    "text": "Push every enemy in a compartment or core zone one step outward.",
-    "target": "zone",
-    "effects": [{ "type": "push_out" }]
+    "text": "Every enemy in a place moves one place back along its route.",
+    "target": "place",
+    "effects": [{ "type": "push_back" }]
   }
 ]

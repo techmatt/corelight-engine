@@ -7,13 +7,38 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-/// Board size and economy numbers. Copied into each run's state so a run keeps
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomDef {
+    pub id: String,
+    pub name: String,
+}
+
+/// Each route lists places from the entry room inward: room ids, or
+/// `"sub_core"`. The core is implied at the end of both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutesDef {
+    pub core: Vec<String>,
+    pub sub_core: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LayoutDef {
+    pub rooms: Vec<RoomDef>,
+    pub routes: RoutesDef,
+}
+
+/// The id used for the sub-core in route lists.
+pub const SUB_CORE: &str = "sub_core";
+
+/// Layout and economy numbers. Copied into each run's state so a run keeps
 /// replaying the same way even if the defaults change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
-    pub compartments_per_side: u8,
+    pub layout: LayoutDef,
     pub crew_slots: u8,
     pub enemy_slots: u8,
+    pub max_shield: i32,
+    pub move_cost: i32,
     pub core_hp: i32,
     pub start_charge: i32,
     pub charge_per_round: i32,
@@ -24,44 +49,51 @@ pub struct Config {
     pub reward_choices: u32,
 }
 
-/// What a unit does when its countdown reaches 0. A unit performs each of its
-/// behaviors in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keyword {
+    FirstStrike,
+    Artillery,
+    Agile,
+    Hold,
+    Sweep,
+    Pierce,
+    Snipe,
+    Hunt,
+}
+
+/// What a unit does each round (or when its cycle comes round), in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Behavior {
-    /// Hit the front opposing unit in this compartment (core zone: the core).
-    Melee,
-    /// Hit every opposing unit in this compartment (core zone: the core once).
-    Cleave,
-    /// Hit the core from anywhere.
-    Shell,
-    /// Every other enemy on this side gains attack.
-    Rally { amount: i32 },
+    /// One strike, shaped by the unit's keywords.
+    Attack,
+    /// A strike that hits every target in the place.
+    Sweep,
     /// The core gains charge.
     Charge { amount: i32 },
-    /// New enemies join the back of this side's airlock queue.
+    /// New enemies join the back of the airlock queue.
     Summon { enemy: String, count: u32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum OnDeath {
-    /// Hit every crew in the dying unit's compartment (core zone: the core).
+    /// Hit every crew in the dying unit's room (sub-core / core: hit that).
     Explode { amount: i32 },
 }
 
+/// A visible countdown for the few things where waiting is the point:
+/// artillery reload, a boss wind-up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Growth {
-    pub attack: i32,
-    pub hp: i32,
+pub struct Cycle {
+    pub every: u32,
+    pub label: String,
+    pub behaviors: Vec<Behavior>,
 }
 
-fn one() -> u32 {
-    1
-}
-
-fn melee() -> Vec<Behavior> {
-    vec![Behavior::Melee]
+fn attack() -> Vec<Behavior> {
+    vec![Behavior::Attack]
 }
 
 /// Stats shared by crew (inside a crew card) and enemies.
@@ -73,18 +105,27 @@ pub struct UnitStats {
     pub armor: i32,
     #[serde(default)]
     pub shield: i32,
-    #[serde(default = "one")]
-    pub period: u32,
     #[serde(default)]
-    pub hold: bool,
+    pub keywords: Vec<Keyword>,
     #[serde(default)]
     pub squad: i32,
-    #[serde(default = "melee")]
+    #[serde(default = "attack")]
     pub behaviors: Vec<Behavior>,
     #[serde(default)]
-    pub growth: Option<Growth>,
+    pub cycle: Option<Cycle>,
     #[serde(default)]
     pub on_death: Option<OnDeath>,
+}
+
+/// How an enemy picks its branch (docs/rules.md §5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Routing {
+    #[default]
+    Core,
+    SubCore,
+    /// The less-defended branch, decided at boarding.
+    Weaker,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,14 +134,14 @@ pub enum TargetKind {
     None,
     Enemy,
     Crew,
-    /// Any compartment (not core zones).
-    Compartment,
-    /// Any compartment or core zone.
-    Zone,
+    /// Any room.
+    Room,
+    /// Any room, the sub-core or the core.
+    Place,
 }
 
 /// A card or core-ability effect. Damage-like effects touch enemies only,
-/// support effects touch crew only (see docs/rules.md §5).
+/// support effects touch crew only (docs/rules.md §7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Effect {
@@ -110,12 +151,13 @@ pub enum Effect {
     Shield { amount: i32 },
     Heal { amount: i32 },
     BuffAttack { amount: i32 },
-    Delay { amount: u32 },
-    PushOut,
+    PushBack,
     GainCharge { amount: i32 },
     GainEnergy { amount: i32 },
     Draw { count: u32 },
     DamageNearCore { amount: i32 },
+    RepairSubCore { amount: i32 },
+    CoreShield { amount: i32 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,7 +166,16 @@ pub struct TacticDef {
     pub effects: Vec<Effect>,
 }
 
-/// A card is either a crew card (`crew` set) or a tactic card (`tactic` set).
+/// A socket module (docs/rules.md §6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ModuleDef {
+    Turret { damage: i32 },
+    Trap { damage: i32, rearm: u32 },
+    ShieldEmitter { amount: i32 },
+}
+
+/// A card is exactly one of: crew (`crew`), tactic (`tactic`), module (`module`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardDef {
     pub id: String,
@@ -135,6 +186,8 @@ pub struct CardDef {
     pub crew: Option<UnitStats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tactic: Option<TacticDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<ModuleDef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,8 +197,31 @@ pub struct EnemyDef {
     pub text: String,
     #[serde(default)]
     pub boss: bool,
+    #[serde(default)]
+    pub route: Routing,
     #[serde(flatten)]
     pub stats: UnitStats,
+}
+
+/// What an online sub-core powers (docs/rules.md §4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Capability {
+    CoreShield { amount: i32 },
+    Energy { amount: i32 },
+    Draw { count: u32 },
+    TurretDamage { amount: i32 },
+    /// The named core ability is usable only while the sub-core is online.
+    Ability { ability: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubCoreDef {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    pub hp: i32,
+    pub capabilities: Vec<Capability>,
 }
 
 /// A core ability: paid with charge, used during the player's turn.
@@ -163,10 +239,7 @@ pub struct AbilityDef {
 pub struct Wave {
     /// Rounds after the previous wave (or battle start) at whose end it arrives.
     pub delay: u32,
-    #[serde(default)]
-    pub port: Vec<String>,
-    #[serde(default)]
-    pub starboard: Vec<String>,
+    pub enemies: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +251,8 @@ pub struct BattleDef {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunDef {
+    /// The faction's sub-core (an id in `sub_cores.json`).
+    pub sub_core: String,
     pub starter_deck: Vec<String>,
     pub reward_pool: Vec<String>,
     /// One pool per battle of the run; the last is the boss.
@@ -191,6 +266,7 @@ pub struct Content {
     pub cards: Vec<CardDef>,
     pub enemies: Vec<EnemyDef>,
     pub core_abilities: Vec<AbilityDef>,
+    pub sub_cores: Vec<SubCoreDef>,
     pub battles: Vec<BattleDef>,
 }
 
@@ -216,17 +292,45 @@ impl Content {
             .unwrap_or_else(|| panic!("unknown battle {id:?}"))
     }
 
-    /// Panics with a readable message on dangling ids or malformed cards.
+    pub fn sub_core(&self, id: &str) -> &SubCoreDef {
+        self.sub_cores
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap_or_else(|| panic!("unknown sub-core {id:?}"))
+    }
+
+    /// Panics with a readable message on dangling ids or malformed data.
     fn validate(&self) {
+        let layout = &self.config.layout;
+        let routes = &layout.routes;
+        assert!(
+            !routes.core.is_empty() && routes.core.first() == routes.sub_core.first(),
+            "layout: both routes must start at the same entry room"
+        );
+        assert!(!routes.core.iter().any(|p| p == SUB_CORE), "layout: core route passes the sub-core");
+        assert!(
+            routes.sub_core.iter().filter(|p| *p == SUB_CORE).count() == 1,
+            "layout: sub_core route must pass the sub-core once"
+        );
+        for id in routes.core.iter().chain(&routes.sub_core).filter(|p| *p != SUB_CORE) {
+            assert!(layout.rooms.iter().any(|r| &r.id == id), "layout: unknown room {id:?}");
+        }
+        for room in &layout.rooms {
+            let on_route = routes.core.iter().chain(&routes.sub_core).any(|p| *p == room.id);
+            assert!(on_route, "layout: room {:?} is on no route", room.id);
+        }
         for card in &self.cards {
-            assert!(
-                card.crew.is_some() != card.tactic.is_some(),
-                "card {:?} must have exactly one of `crew` or `tactic`",
-                card.id
-            );
+            let kinds = card.crew.is_some() as u8 + card.tactic.is_some() as u8 + card.module.is_some() as u8;
+            assert!(kinds == 1, "card {:?} must have exactly one of `crew`, `tactic`, `module`", card.id);
         }
         for id in self.run.starter_deck.iter().chain(&self.run.reward_pool) {
             self.card(id);
+        }
+        let sub_core = self.sub_core(&self.run.sub_core);
+        for cap in &sub_core.capabilities {
+            if let Capability::Ability { ability } = cap {
+                assert!(self.core_abilities.iter().any(|a| &a.id == ability), "unknown ability {ability:?}");
+            }
         }
         for tier in &self.run.battle_tiers {
             assert!(!tier.is_empty(), "empty battle tier");
@@ -234,17 +338,22 @@ impl Content {
                 self.battle(id);
             }
         }
-        let summons = self.enemies.iter().flat_map(|e| &e.stats.behaviors);
-        for b in summons {
-            if let Behavior::Summon { enemy, .. } = b {
-                self.enemy(enemy);
+        for e in &self.enemies {
+            let cycle = e.stats.cycle.iter().flat_map(|c| &c.behaviors);
+            for b in e.stats.behaviors.iter().chain(cycle) {
+                if let Behavior::Summon { enemy, .. } = b {
+                    self.enemy(enemy);
+                }
+            }
+            if let Some(c) = &e.stats.cycle {
+                assert!(c.every >= 1, "enemy {:?}: cycle.every must be at least 1", e.id);
             }
         }
         for battle in &self.battles {
             assert!(!battle.waves.is_empty(), "battle {:?} has no waves", battle.id);
             for wave in &battle.waves {
                 assert!(wave.delay >= 1, "wave delay must be at least 1 in {:?}", battle.id);
-                for id in wave.port.iter().chain(&wave.starboard) {
+                for id in &wave.enemies {
                     self.enemy(id);
                 }
             }
@@ -269,6 +378,7 @@ pub fn content() -> &'static Content {
                 "core_abilities.json",
                 include_str!("../../../content/core_abilities.json"),
             ),
+            sub_cores: parse("sub_cores.json", include_str!("../../../content/sub_cores.json")),
             battles: parse("battles.json", include_str!("../../../content/battles.json")),
         };
         c.validate();

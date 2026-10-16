@@ -11,13 +11,18 @@ The game rules are specified in [docs/rules.md](docs/rules.md); the code follows
 |---|---|
 | `crates/corelight-core` | The rules. Pure and deterministic: no I/O, no clock, seeded per-purpose RNG streams in the state, serde-serializable state. API: `new_run(seed)`, `legal_actions(&state)`, `apply(&state, &action) -> Result<(state, events), String>`, `preview_end_turn(&state)`, plus `apply_mut` for hot loops and `content()` for the parsed data. |
 | `crates/corelight-sim` | Native CLI: plays runs with a random agent and a greedy (beam-search) agent over a seed range, prints win rate / battles cleared / core HP / runtime, and replay-checks every run. |
-| `crates/corelight-wasm` | wasm-bindgen bindings, JSON strings in and out: `version()`, `content()`, `new_run(seed)` (`seed` is a `u64`, so JS passes a `BigInt`), `legal_actions(state)`, `apply(state, action)` and `preview_end_turn(state)` (both return `{"state", "events"}`; illegal actions throw a string). |
+| `crates/corelight-wasm` | wasm-bindgen bindings, JSON strings in and out: `version()`, `content()`, `new_run(seed)` (`seed` is a decimal **string**), `legal_actions(state)`, `apply(state, action)` and `preview_end_turn(state)` (both return an `Outcome` object with separate `.state` and `.events` JSON strings; illegal actions throw a string). Full table in [docs/rules.md §9](docs/rules.md#9-api). |
 | `content/` | Game data (JSON), embedded into the engine at compile time. See [content/README.md](content/README.md). |
 | `docs/rules.md` | The rules spec: board, turn structure, resolution order, API shapes. |
 
-Core source map: `content.rs` (data types + embedded JSON), `state.rs` (state, board,
-RNG streams), `action.rs` (actions, targets, legality), `battle.rs` (all rules and round
+Core source map: `content.rs` (data types + embedded JSON), `state.rs` (state, board and
+layout, places, RNG streams and their string serialization), `action.rs` (actions,
+targets, legality incl. the no-useless-target filter), `battle.rs` (all rules and round
 resolution), `run.rs` (public API), `event.rs` (event types).
+
+JSON notes: `state.seed` and the RNG stream fields are decimal strings (they exceed JS's
+53-bit integers). `preview_end_turn` stops before the next turn's draw, so it is not the
+same as `apply(state, end_turn)`.
 
 ## Toolchain
 
@@ -62,5 +67,14 @@ code is 1 if any replay mismatches.
 
 The greedy agent plans once per turn: beam search over that turn's action sequences
 (EndTurn excluded), scoring each candidate state by `preview_end_turn`, then plays the best
-sequence found. It picks the most expensive offered card as its reward. Its scoring
-heuristic is `score` in `crates/corelight-sim/src/agents.rs`.
+sequence found. It never sees hidden cards: `preview_end_turn` stops before the next
+draw, and a searched action that draws (or reshuffles) ends its branch of the search. It
+picks the most expensive offered card as its reward. Its scoring heuristic is `score` in
+`crates/corelight-sim/src/agents.rs`.
+
+The random agent picks uniformly among legal actions, and crew moves are most of them
+on a busy board, so it spends much of its energy shuffling crew. Treat it as a floor,
+not a model of a weak player.
+
+Building `corelight-sim` in release while a sim from the same `target/` is running fails
+on Windows (the exe is locked); wait for the run to finish.

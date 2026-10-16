@@ -8,12 +8,13 @@ the file name. Field meanings are in [docs/rules.md](../docs/rules.md) and the t
 
 | File | What it holds |
 |---|---|
-| `config.json` | Board size (compartments per side, crew/enemy slots) and economy (core hp, charge, energy, hand size, reward choices). Copied into each run's state. |
-| `run.json` | Starter deck, reward pool, and the battle pool for each of the run's battles (last = boss). |
-| `cards.json` | Crew cards (`crew`: unit stats) and tactic cards (`tactic`: target kind + effects). |
-| `enemies.json` | Enemy roster: stats, `behaviors`, `hold`, `growth`, `on_death`, `boss`. |
+| `config.json` | Board `layout` (rooms, and the `core` / `sub_core` routes from the entry room inward), slot counts, `max_shield`, `move_cost`, and economy (core hp, charge, energy, hand size, reward choices). Copied into each run's state. |
+| `run.json` | The faction's `sub_core`, starter deck, reward pool, and the battle pool for each of the run's battles (last = boss). |
+| `cards.json` | Crew cards (`crew`: unit stats), tactic cards (`tactic`: target kind + effects) and module cards (`module`: turret / trap / shield emitter). |
+| `enemies.json` | Enemy roster: stats, `keywords`, `route` (`core` / `sub_core` / `weaker`), `behaviors`, `cycle`, `on_death`, `boss`. |
 | `core_abilities.json` | Core abilities: charge cost, target kind, effects. Add an entry to add an ability. |
-| `battles.json` | Battles as wave lists: `delay` (rounds) plus enemies per side. |
+| `sub_cores.json` | Sub-cores: hp and the `capabilities` they power while online. |
+| `battles.json` | Battles as wave lists: `delay` (rounds) plus `enemies`. |
 
-Unit stat defaults when omitted: `armor` 0, `shield` 0, `period` 1, `hold` false,
-`squad` 0, `behaviors` `[{"type": "melee"}]`.
+Unit stat defaults when omitted: `armor` 0, `shield` 0, `keywords` `[]`, `squad` 0,
+`behaviors` `[{"type": "attack"}]`, no `cycle`, no `on_death`; enemy `route` `core`.

@@ -1,23 +1,100 @@
 //! The serializable game state: run, battle, board and units.
 
+use std::ops::{Deref, DerefMut};
+
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::content::{Behavior, Config, Growth, OnDeath, UnitStats, Wave};
+use crate::content::{
+    Behavior, Capability, Config, Cycle, Keyword, ModuleDef, OnDeath, Routing, SubCoreDef, UnitStats, SUB_CORE,
+};
+
+/// Serde helpers that write integers as decimal strings, so they survive
+/// JavaScript's 53-bit numbers.
+pub(crate) mod as_string {
+    use serde::{de::Error, Deserialize, Deserializer, Serializer};
+    use std::fmt::Display;
+    use std::str::FromStr;
+
+    pub fn serialize<T: Display, S: Serializer>(v: &T, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(v)
+    }
+
+    pub fn deserialize<'de, T: FromStr, D: Deserializer<'de>>(d: D) -> Result<T, D::Error>
+    where
+        T::Err: Display,
+    {
+        String::deserialize(d)?.parse().map_err(D::Error::custom)
+    }
+}
+
+/// A ChaCha8 stream that serializes as
+/// `{"seed": "<64 hex>", "stream": "<u64>", "word_pos": "<u128>"}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stream(pub ChaCha8Rng);
+
+impl Deref for Stream {
+    type Target = ChaCha8Rng;
+    fn deref(&self) -> &ChaCha8Rng {
+        &self.0
+    }
+}
+
+impl DerefMut for Stream {
+    fn deref_mut(&mut self) -> &mut ChaCha8Rng {
+        &mut self.0
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct StreamJson {
+    seed: String,
+    #[serde(with = "as_string")]
+    stream: u64,
+    #[serde(with = "as_string")]
+    word_pos: u128,
+}
+
+impl Serialize for Stream {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let seed = self.0.get_seed().iter().map(|b| format!("{b:02x}")).collect();
+        StreamJson { seed, stream: self.0.get_stream(), word_pos: self.0.get_word_pos() }.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Stream {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let j = StreamJson::deserialize(d)?;
+        let hex = j.seed.as_bytes();
+        if hex.len() != 64 {
+            return Err(D::Error::custom("stream seed must be 64 hex chars"));
+        }
+        let mut seed = [0u8; 32];
+        for (i, b) in seed.iter_mut().enumerate() {
+            let pair = std::str::from_utf8(&hex[2 * i..2 * i + 2]).map_err(D::Error::custom)?;
+            *b = u8::from_str_radix(pair, 16).map_err(D::Error::custom)?;
+        }
+        let mut rng = ChaCha8Rng::from_seed(seed);
+        rng.set_stream(j.stream);
+        rng.set_word_pos(j.word_pos);
+        Ok(Stream(rng))
+    }
+}
 
 /// One independent random stream per purpose, so drawing for one system
 /// (say, battle selection) never shifts the sequence another system sees.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RngStreams {
     /// Battle selection for the run.
-    pub map: ChaCha8Rng,
-    /// Reserved: v0.1 combat resolution has no randomness.
-    pub combat: ChaCha8Rng,
+    pub map: Stream,
+    /// Reserved: combat resolution has no randomness.
+    pub combat: Stream,
     /// Card reward offers.
-    pub rewards: ChaCha8Rng,
+    pub rewards: Stream,
     /// Deck shuffles.
-    pub deck: ChaCha8Rng,
+    pub deck: Stream,
 }
 
 impl RngStreams {
@@ -25,7 +102,7 @@ impl RngStreams {
         let stream = |id: u64| {
             let mut rng = ChaCha8Rng::seed_from_u64(seed);
             rng.set_stream(id);
-            rng
+            Stream(rng)
         };
         Self {
             map: stream(1),
@@ -45,36 +122,25 @@ pub fn shuffle<T>(items: &mut [T], rng: &mut ChaCha8Rng) {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// Where a unit can be: a room (index into the layout's rooms), the sub-core
+/// or the core. JSON: `{"room": 0}`, `"sub_core"`, `"core"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Side {
-    Port,
-    Starboard,
-}
-
-impl Side {
-    pub const BOTH: [Side; 2] = [Side::Port, Side::Starboard];
-
-    pub fn index(self) -> usize {
-        match self {
-            Side::Port => 0,
-            Side::Starboard => 1,
-        }
-    }
-}
-
-/// A place on one side of the board. Compartments are 0-based from the core.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Zone {
-    Compartment(u8),
+pub enum Place {
+    Room(u8),
+    SubCore,
     Core,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Loc {
-    pub side: Side,
-    pub zone: Zone,
+#[serde(rename_all = "snake_case")]
+pub enum Branch {
+    Core,
+    SubCore,
+}
+
+impl Branch {
+    pub const BOTH: [Branch; 2] = [Branch::Core, Branch::SubCore];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,17 +162,24 @@ pub struct Unit {
     pub attack: i32,
     pub armor: i32,
     pub shield: i32,
-    pub period: u32,
-    pub countdown: u32,
-    pub hold: bool,
+    pub keywords: Vec<Keyword>,
     pub squad: i32,
     pub behaviors: Vec<Behavior>,
-    pub growth: Option<Growth>,
+    pub cycle: Option<Cycle>,
+    /// Rounds until the cycle fires (0 when there is no cycle).
+    pub cycle_timer: u32,
     pub on_death: Option<OnDeath>,
+    /// Enemy: how it picks its branch.
+    pub route: Option<Routing>,
+    /// Enemy: its branch, declared at boarding; `None` in the airlock.
+    pub branch: Option<Branch>,
+    /// Agile crew: the free move is still available this turn.
+    pub free_move: bool,
 }
 
 impl Unit {
     pub fn new(id: u32, def: &str, name: &str, team: Team, stats: &UnitStats) -> Self {
+        let agile = stats.keywords.contains(&Keyword::Agile);
         Unit {
             id,
             def: def.to_string(),
@@ -117,172 +190,297 @@ impl Unit {
             attack: stats.attack,
             armor: stats.armor,
             shield: stats.shield,
-            period: stats.period,
-            countdown: stats.period,
-            hold: stats.hold,
+            keywords: stats.keywords.clone(),
             squad: stats.squad,
             behaviors: stats.behaviors.clone(),
-            growth: stats.growth.clone(),
+            cycle: stats.cycle.clone(),
+            cycle_timer: stats.cycle.as_ref().map_or(0, |c| c.every),
             on_death: stats.on_death.clone(),
+            route: None,
+            branch: None,
+            free_move: agile,
         }
+    }
+
+    pub fn has(&self, k: Keyword) -> bool {
+        self.keywords.contains(&k)
     }
 }
 
-/// Crew and enemies in a compartment, front (index 0) to back.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Compartment {
+/// An installed socket module.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Module {
+    /// The card that installed it.
+    pub card: String,
+    pub name: String,
+    pub kind: ModuleDef,
+    /// Trap: rounds until armed again (0 = armed).
+    pub rearm_timer: u32,
+}
+
+/// Crew and enemies in a room, front (index 0) to back, plus its socket.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Room {
+    pub id: String,
+    pub name: String,
     pub crew: Vec<Unit>,
     pub enemies: Vec<Unit>,
+    pub socket: Option<Module>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SideState {
-    /// Index 0 is next to the core; the last is at the airlock.
-    pub compartments: Vec<Compartment>,
-    /// Enemies that got past compartment 0. They hit the core.
-    pub core_zone: Vec<Unit>,
-    /// Enemies waiting to board, front of the queue first. Off the board.
-    pub airlock: Vec<Unit>,
+pub struct SubCore {
+    pub id: String,
+    pub name: String,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub online: bool,
+    pub capabilities: Vec<Capability>,
+    /// Enemies occupying it (it is offline while any are here).
+    pub enemies: Vec<Unit>,
+}
+
+/// The two routes as resolved places, entry room first, ending at the core.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Routes {
+    pub core: Vec<Place>,
+    pub sub_core: Vec<Place>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Board {
-    /// `[port, starboard]`.
-    pub sides: Vec<SideState>,
+    pub rooms: Vec<Room>,
+    pub sub_core: SubCore,
+    /// Enemies that reached the core. They strike it every round.
+    pub core_zone: Vec<Unit>,
+    /// Enemies waiting to board, front of the queue first. Off the board.
+    pub airlock: Vec<Unit>,
+    pub routes: Routes,
+    /// Every place in board order: innermost first, core branch first on ties.
+    pub order: Vec<Place>,
 }
 
 impl Board {
-    pub fn new(cfg: &Config) -> Self {
-        let side = || SideState {
-            compartments: vec![Compartment::default(); cfg.compartments_per_side as usize],
-            core_zone: Vec::new(),
-            airlock: Vec::new(),
+    pub fn new(cfg: &Config, sub_core: &SubCoreDef) -> Self {
+        let layout = &cfg.layout;
+        let resolve = |ids: &[String]| -> Vec<Place> {
+            let mut path: Vec<Place> = ids
+                .iter()
+                .map(|id| match layout.rooms.iter().position(|r| &r.id == id) {
+                    Some(i) => Place::Room(i as u8),
+                    None if id == SUB_CORE => Place::SubCore,
+                    None => panic!("unknown room {id:?}"),
+                })
+                .collect();
+            path.push(Place::Core);
+            path
         };
-        Board { sides: vec![side(), side()] }
-    }
-
-    pub fn side(&self, side: Side) -> &SideState {
-        &self.sides[side.index()]
-    }
-
-    pub fn side_mut(&mut self, side: Side) -> &mut SideState {
-        &mut self.sides[side.index()]
-    }
-
-    pub fn outermost(&self) -> u8 {
-        self.sides[0].compartments.len() as u8 - 1
-    }
-
-    pub fn enemies(&self, loc: Loc) -> &Vec<Unit> {
-        let s = self.side(loc.side);
-        match loc.zone {
-            Zone::Compartment(c) => &s.compartments[c as usize].enemies,
-            Zone::Core => &s.core_zone,
-        }
-    }
-
-    pub fn enemies_mut(&mut self, loc: Loc) -> &mut Vec<Unit> {
-        let s = self.side_mut(loc.side);
-        match loc.zone {
-            Zone::Compartment(c) => &mut s.compartments[c as usize].enemies,
-            Zone::Core => &mut s.core_zone,
-        }
-    }
-
-    /// Crew at a location; core zones never hold crew.
-    pub fn crew(&self, loc: Loc) -> &[Unit] {
-        match loc.zone {
-            Zone::Compartment(c) => &self.side(loc.side).compartments[c as usize].crew,
-            Zone::Core => &[],
-        }
-    }
-
-    pub fn crew_mut(&mut self, loc: Loc) -> Option<&mut Vec<Unit>> {
-        match loc.zone {
-            Zone::Compartment(c) => Some(&mut self.side_mut(loc.side).compartments[c as usize].crew),
-            Zone::Core => None,
-        }
-    }
-
-    /// Every compartment, in board order (outermost first, port before starboard).
-    pub fn compartment_locs(&self) -> Vec<Loc> {
-        let mut locs = Vec::new();
-        for c in (0..=self.outermost()).rev() {
-            for side in Side::BOTH {
-                locs.push(Loc { side, zone: Zone::Compartment(c) });
+        let routes = Routes { core: resolve(&layout.routes.core), sub_core: resolve(&layout.routes.sub_core) };
+        let mut order = Vec::new();
+        let longest = routes.core.len().max(routes.sub_core.len());
+        for depth in 0..longest {
+            for path in [&routes.core, &routes.sub_core] {
+                if depth < path.len() {
+                    let place = path[path.len() - 1 - depth];
+                    if !order.contains(&place) {
+                        order.push(place);
+                    }
+                }
             }
         }
-        locs
-    }
-
-    /// Every compartment then both core zones: the board acting order.
-    pub fn zone_locs(&self) -> Vec<Loc> {
-        let mut locs = self.compartment_locs();
-        for side in Side::BOTH {
-            locs.push(Loc { side, zone: Zone::Core });
+        Board {
+            rooms: layout
+                .rooms
+                .iter()
+                .map(|r| Room { id: r.id.clone(), name: r.name.clone(), crew: Vec::new(), enemies: Vec::new(), socket: None })
+                .collect(),
+            sub_core: SubCore {
+                id: sub_core.id.clone(),
+                name: sub_core.name.clone(),
+                hp: sub_core.hp,
+                max_hp: sub_core.hp,
+                online: true,
+                capabilities: sub_core.capabilities.clone(),
+                enemies: Vec::new(),
+            },
+            core_zone: Vec::new(),
+            airlock: Vec::new(),
+            routes,
+            order,
         }
-        locs
     }
 
-    /// Ids of a team's units on the board, in acting order.
-    pub fn order(&self, team: Team) -> Vec<u32> {
+    pub fn path(&self, branch: Branch) -> &[Place] {
+        match branch {
+            Branch::Core => &self.routes.core,
+            Branch::SubCore => &self.routes.sub_core,
+        }
+    }
+
+    /// The room enemies board into.
+    pub fn entry(&self) -> u8 {
+        match self.routes.core[0] {
+            Place::Room(r) => r,
+            _ => unreachable!("validated: routes start at a room"),
+        }
+    }
+
+    /// Steps from a place to the core along its route.
+    pub fn depth(&self, place: Place) -> usize {
+        Branch::BOTH
+            .iter()
+            .filter_map(|&b| {
+                let path = self.path(b);
+                path.iter().position(|p| *p == place).map(|i| path.len() - 1 - i)
+            })
+            .min()
+            .unwrap_or(0)
+    }
+
+    /// The next place along a branch, if any.
+    pub fn next(&self, branch: Branch, place: Place) -> Option<Place> {
+        let path = self.path(branch);
+        let i = path.iter().position(|p| *p == place)?;
+        path.get(i + 1).copied()
+    }
+
+    /// The previous place along a branch, if any.
+    pub fn prev(&self, branch: Branch, place: Place) -> Option<Place> {
+        let path = self.path(branch);
+        let i = path.iter().position(|p| *p == place)?;
+        i.checked_sub(1).map(|j| path[j])
+    }
+
+    /// Rooms that follow each other on a route.
+    pub fn adjacent(&self, a: u8, b: u8) -> bool {
+        Branch::BOTH.iter().any(|&br| {
+            self.path(br)
+                .windows(2)
+                .any(|w| (w[0] == Place::Room(a) && w[1] == Place::Room(b)) || (w[0] == Place::Room(b) && w[1] == Place::Room(a)))
+        })
+    }
+
+    /// Rooms in board order.
+    pub fn room_order(&self) -> Vec<u8> {
+        self.order
+            .iter()
+            .filter_map(|p| match p {
+                Place::Room(r) => Some(*r),
+                _ => None,
+            })
+            .collect()
+    }
+
+    pub fn enemies(&self, place: Place) -> &Vec<Unit> {
+        match place {
+            Place::Room(r) => &self.rooms[r as usize].enemies,
+            Place::SubCore => &self.sub_core.enemies,
+            Place::Core => &self.core_zone,
+        }
+    }
+
+    pub fn enemies_mut(&mut self, place: Place) -> &mut Vec<Unit> {
+        match place {
+            Place::Room(r) => &mut self.rooms[r as usize].enemies,
+            Place::SubCore => &mut self.sub_core.enemies,
+            Place::Core => &mut self.core_zone,
+        }
+    }
+
+    /// Crew at a place; only rooms hold crew.
+    pub fn crew(&self, place: Place) -> &[Unit] {
+        match place {
+            Place::Room(r) => &self.rooms[r as usize].crew,
+            _ => &[],
+        }
+    }
+
+    pub fn crew_mut(&mut self, place: Place) -> Option<&mut Vec<Unit>> {
+        match place {
+            Place::Room(r) => Some(&mut self.rooms[r as usize].crew),
+            _ => None,
+        }
+    }
+
+    /// Ids of a team's units on the board, in board order.
+    pub fn team_order(&self, team: Team) -> Vec<u32> {
         let mut ids = Vec::new();
-        for loc in self.zone_locs() {
+        for &place in &self.order {
             let units = match team {
-                Team::Crew => self.crew(loc),
-                Team::Enemy => self.enemies(loc).as_slice(),
+                Team::Crew => self.crew(place),
+                Team::Enemy => self.enemies(place).as_slice(),
             };
             ids.extend(units.iter().map(|u| u.id));
         }
         ids
     }
 
-    /// Location and index of a unit on the board (airlocks excluded).
-    pub fn find(&self, id: u32) -> Option<(Loc, Team, usize)> {
-        for loc in self.zone_locs() {
-            if let Some(i) = self.crew(loc).iter().position(|u| u.id == id) {
-                return Some((loc, Team::Crew, i));
+    /// Place and index of a unit on the board (airlock excluded).
+    pub fn find(&self, id: u32) -> Option<(Place, Team, usize)> {
+        for &place in &self.order {
+            if let Some(i) = self.crew(place).iter().position(|u| u.id == id) {
+                return Some((place, Team::Crew, i));
             }
-            if let Some(i) = self.enemies(loc).iter().position(|u| u.id == id) {
-                return Some((loc, Team::Enemy, i));
+            if let Some(i) = self.enemies(place).iter().position(|u| u.id == id) {
+                return Some((place, Team::Enemy, i));
             }
         }
         None
     }
 
     pub fn unit(&self, id: u32) -> Option<&Unit> {
-        let (loc, team, i) = self.find(id)?;
+        let (place, team, i) = self.find(id)?;
         Some(match team {
-            Team::Crew => &self.crew(loc)[i],
-            Team::Enemy => &self.enemies(loc)[i],
+            Team::Crew => &self.crew(place)[i],
+            Team::Enemy => &self.enemies(place)[i],
         })
     }
 
     pub fn unit_mut(&mut self, id: u32) -> Option<&mut Unit> {
-        let (loc, team, i) = self.find(id)?;
+        let (place, team, i) = self.find(id)?;
         Some(match team {
-            Team::Crew => &mut self.crew_mut(loc)?[i],
-            Team::Enemy => &mut self.enemies_mut(loc)[i],
+            Team::Crew => &mut self.crew_mut(place)?[i],
+            Team::Enemy => &mut self.enemies_mut(place)[i],
         })
     }
 
     /// Removes a unit from the board; those behind it close up.
-    pub fn remove(&mut self, id: u32) -> Option<(Loc, Unit)> {
-        let (loc, team, i) = self.find(id)?;
+    pub fn remove(&mut self, id: u32) -> Option<(Place, Unit)> {
+        let (place, team, i) = self.find(id)?;
         let unit = match team {
-            Team::Crew => self.crew_mut(loc)?.remove(i),
-            Team::Enemy => self.enemies_mut(loc).remove(i),
+            Team::Crew => self.crew_mut(place)?.remove(i),
+            Team::Enemy => self.enemies_mut(place).remove(i),
         };
-        Some((loc, unit))
+        Some((place, unit))
     }
 
-    /// Enemies on the board, in core zones or in airlocks.
+    /// Enemies anywhere: board or airlock.
     pub fn any_enemies(&self) -> bool {
-        self.sides.iter().any(|s| {
-            !s.core_zone.is_empty()
-                || !s.airlock.is_empty()
-                || s.compartments.iter().any(|c| !c.enemies.is_empty())
-        })
+        !self.airlock.is_empty() || self.order.iter().any(|&p| !self.enemies(p).is_empty())
+    }
+
+    /// Routing defense of a branch: crew plus installed modules over the rooms
+    /// only that branch has (docs/rules.md §5).
+    pub fn defense(&self, branch: Branch) -> usize {
+        let other = match branch {
+            Branch::Core => Branch::SubCore,
+            Branch::SubCore => Branch::Core,
+        };
+        self.path(branch)
+            .iter()
+            .filter(|p| !self.path(other).contains(p))
+            .map(|&p| match p {
+                Place::Room(r) => {
+                    let room = &self.rooms[r as usize];
+                    room.crew.len() + room.socket.is_some() as usize
+                }
+                _ => 0,
+            })
+            .sum()
+    }
+
+    pub fn has_capability(&self, f: impl Fn(&Capability) -> bool) -> bool {
+        self.sub_core.online && self.sub_core.capabilities.iter().any(f)
     }
 }
 
@@ -291,6 +489,7 @@ pub struct Core {
     pub hp: i32,
     pub max_hp: i32,
     pub charge: i32,
+    pub shield: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -305,7 +504,7 @@ pub struct Battle {
     pub discard: Vec<String>,
     pub board: Board,
     /// The battle's full wave list (visible intent).
-    pub waves: Vec<Wave>,
+    pub waves: Vec<crate::content::Wave>,
     /// Index of the next wave to arrive; `waves.len()` once all have arrived.
     pub next_wave: usize,
     /// Rounds until the next wave arrives (it arrives at the end of the round
@@ -324,11 +523,15 @@ pub enum Phase {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameState {
+    /// JSON: a decimal string.
+    #[serde(with = "as_string")]
     pub seed: u64,
     pub config: Config,
     pub rng: RngStreams,
     pub phase: Phase,
     pub core: Core,
+    /// The faction's sub-core id.
+    pub sub_core: String,
     /// The run's deck (card ids); each battle shuffles a copy.
     pub deck: Vec<String>,
     /// Battle ids for this run, the last being the boss.

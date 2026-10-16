@@ -2,57 +2,62 @@
   {
     "id": "breach_drill", "name": "Breach Drill",
     "waves": [
-      { "delay": 1, "port": ["raider", "raider"] },
-      { "delay": 3, "starboard": ["raider", "mite", "mite"] },
-      { "delay": 3, "port": ["raider", "volatile"], "starboard": ["raider"] }
+      { "delay": 1, "enemies": ["raider", "mite", "raider"] },
+      { "delay": 2, "enemies": ["mite", "sapper", "mite", "raider"] },
+      { "delay": 2, "enemies": ["raider", "volatile", "raider", "mite", "sapper"] }
     ]
   },
   {
     "id": "mite_tide", "name": "Mite Tide",
     "waves": [
-      { "delay": 1, "starboard": ["mite", "mite", "mite"] },
-      { "delay": 2, "port": ["mite", "mite", "mite", "mite"] },
-      { "delay": 3, "port": ["raider"], "starboard": ["mite", "mite", "raider"] }
+      { "delay": 1, "enemies": ["mite", "mite", "mite", "mite"] },
+      { "delay": 2, "enemies": ["raider", "mite", "mite", "mite", "mite"] },
+      { "delay": 2, "enemies": ["sapper", "mite", "mite", "raider", "mite", "mite"] }
     ]
   },
   {
     "id": "armored_push", "name": "Armored Push",
     "waves": [
-      { "delay": 1, "port": ["raider", "warden"] },
-      { "delay": 3, "starboard": ["hulk", "raider"] },
-      { "delay": 3, "port": ["hulk"], "starboard": ["warden", "volatile"] }
+      { "delay": 1, "enemies": ["raider", "warden", "mite"] },
+      { "delay": 2, "enemies": ["hulk", "stalker", "mite", "mite"] },
+      { "delay": 2, "enemies": ["sapper", "warden", "hulk", "raider"] },
+      { "delay": 2, "enemies": ["stalker", "raider", "volatile", "mite", "mite"] }
     ]
   },
   {
-    "id": "spore_bloom", "name": "Spore Bloom",
+    "id": "sapper_raid", "name": "Sapper Raid",
     "waves": [
-      { "delay": 1, "starboard": ["polyp", "raider"] },
-      { "delay": 3, "port": ["polyp", "mite", "mite"] },
-      { "delay": 3, "port": ["volatile"], "starboard": ["polyp", "warden"] }
+      { "delay": 1, "enemies": ["sapper", "raider", "mite"] },
+      { "delay": 2, "enemies": ["volatile", "sapper", "mite", "stalker"] },
+      { "delay": 2, "enemies": ["raider", "sapper", "warden", "volatile"] },
+      { "delay": 2, "enemies": ["sapper", "sapper", "raider", "mite", "mite"] }
     ]
   },
   {
     "id": "siege_line", "name": "Siege Line",
     "waves": [
-      { "delay": 1, "port": ["mortar", "raider"] },
-      { "delay": 3, "starboard": ["hulk", "warden"] },
-      { "delay": 3, "port": ["raider", "volatile"], "starboard": ["mortar", "mite", "mite"] }
+      { "delay": 1, "enemies": ["mortar", "raider", "mite"] },
+      { "delay": 2, "enemies": ["hulk", "stalker", "sapper", "mite"] },
+      { "delay": 2, "enemies": ["sapper", "mortar", "warden", "mite", "stalker"] },
+      { "delay": 2, "enemies": ["hulk", "raider", "volatile", "stalker", "mite"] }
     ]
   },
   {
-    "id": "signal_storm", "name": "Signal Storm",
+    "id": "hunting_party", "name": "Hunting Party",
     "waves": [
-      { "delay": 1, "starboard": ["beacon", "mite", "mite"] },
-      { "delay": 3, "port": ["raider", "polyp", "raider"] },
-      { "delay": 3, "port": ["warden"], "starboard": ["hulk", "volatile"] }
+      { "delay": 1, "enemies": ["stalker", "stalker", "mite"] },
+      { "delay": 2, "enemies": ["warden", "sapper", "mite", "mite", "stalker"] },
+      { "delay": 2, "enemies": ["stalker", "hulk", "volatile", "sapper"] },
+      { "delay": 2, "enemies": ["mortar", "stalker", "stalker", "raider", "mite"] }
     ]
   },
   {
     "id": "dreadnought", "name": "Dreadnought",
     "waves": [
-      { "delay": 1, "port": ["raider", "raider"], "starboard": ["mite", "mite"] },
-      { "delay": 3, "starboard": ["dreadnought"] },
-      { "delay": 4, "port": ["mortar", "warden"] }
+      { "delay": 1, "enemies": ["raider", "sapper", "mite", "mite"] },
+      { "delay": 2, "enemies": ["dreadnought", "stalker"] },
+      { "delay": 3, "enemies": ["mortar", "stalker", "warden", "sapper"] },
+      { "delay": 3, "enemies": ["hulk", "sapper", "volatile", "mite", "mite"] }
     ]
   }
 ]

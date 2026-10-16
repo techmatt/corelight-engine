@@ -1,0 +1,11 @@
+[
+  {
+    "id": "shield_array", "name": "Shield Array",
+    "text": "While online: the core gains 1 shield every round, and +1 energy each turn.",
+    "hp": 12,
+    "capabilities": [
+      { "type": "core_shield", "amount": 1 },
+      { "type": "energy", "amount": 1 }
+    ]
+  }
+]

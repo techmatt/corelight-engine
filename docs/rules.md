@@ -1,10 +1,15 @@
-# Corelight rules — v0.1
+# Corelight rules — v0.2
 
 This is the source of truth for the engine (`corelight-core`), the UI and the agents. The
 code follows this document; when they disagree, the code is the bug. Numbers quoted here
 are the current values in `content/*.json` — the data files win if they drift.
 
-Decisions marked **(v0.1 choice)** were underspecified in the brief and picked for
+v0.2 replaces v0.1's two-front, countdown-driven board (rejected in alpha: too wide, two
+fronts, countdowns everywhere, too close to Monster Train) with one branching corridor
+where everything acts every round. Run structure, cards, rewards, RNG streams, replay
+and the API shape carry over.
+
+Decisions marked **(v0.2 choice)** were underspecified in the brief and picked for
 readability. They are the first things to revisit in alpha.
 
 ## 1. The run
@@ -12,33 +17,47 @@ readability. They are the first things to revisit in alpha.
 A run is 3 regular battles (tiers 1–3) followed by a boss battle. At run start one battle
 is drawn per tier from `content/run.json` (`map` RNG stream).
 
-- The **core** (HP, max HP) persists across the whole run. Core HP at 0 loses the run
-  immediately, even mid-resolution. Core charge resets to `start_charge` each battle.
+- The **core** HP persists across the whole run; at 0 the run is lost immediately, even
+  mid-resolution. Core charge and core shield reset each battle. The **sub-core** is
+  fully restored at the start of each battle (§4).
 - The **deck** persists. Each battle starts with the whole deck shuffled into the draw pile.
 - After winning a non-boss battle the player is offered `reward_choices` (3) distinct cards
-  drawn from the reward pool (`rewards` stream) and takes one or skips.
+  from the reward pool (`rewards` stream) and takes one or skips.
 - Winning the boss battle wins the run.
 
 A run is fully determined by `seed + action list`. All randomness comes from per-purpose
 seeded streams in the state: `map` (battle selection), `deck` (shuffles), `rewards`
-(reward offers). `combat` is reserved; v0.1 combat has no randomness at all.
+(reward offers). `combat` is reserved; combat has no randomness.
 
 ## 2. The board
 
 ```
- port airlock → [P3][P2][P1] ⟨CORE⟩ [S1][S2][S3] ← starboard airlock
+                         ┌─ [Corridor] ─ [Reactor Hall] ─────────────┐
+ airlock queue → [Junction]                                         ⟨CORE⟩
+                         └─ [Aux Bay] ─ ⟨SUB-CORE⟩ ──────────────────┘
 ```
 
-- Two **sides**, port and starboard. Each side has `compartments_per_side` (3)
-  compartments. Compartment 1 is next to the core; the highest number is at the airlock.
-  In code and JSON compartments are 0-based from the core (`{"compartment": 0}` is P1/S1).
-- Each compartment holds up to `crew_slots` (3) crew and up to `enemy_slots` (3) enemies.
-- Each side also has a **core zone** (`"core"`): enemies that got past compartment 1.
-  Unlimited capacity, never holds crew.
-- Each side has an **airlock queue**: enemies waiting to board. Unlimited, not on the
-  board — they cannot act, be targeted or be damaged.
-- Crew and enemies in a compartment each have a front-to-back order (index 0 = front).
-  The front crew faces the front enemy. When a unit leaves or dies, those behind it close up.
+- The layout is data (`content/config.json` → `layout`): a list of **rooms** and two
+  **routes**, `core` and `sub_core`, each a list of places from the entry room inward.
+  The core is implied at the end of both. The current layout:
+  - **core branch**: Junction → Corridor → Reactor Hall → core
+  - **sub-core branch**: Junction → Aux Bay → sub-core → core
+- Both routes start at the same **entry room** (the Junction). Places are written
+  `{"room": i}` (index into `layout.rooms`), `"sub_core"` or `"core"`.
+- A **room** holds up to `crew_slots` (4) crew and up to `enemy_slots` (5) enemies, each
+  ordered front (index 0) to back, plus one **system socket** (§6). When a unit leaves or
+  dies, those behind it close up.
+- The **sub-core** and the **core** are places enemies can occupy (unlimited) but crew
+  cannot. They have no socket.
+- The **airlock queue** holds enemies waiting to board, front first. Unlimited and visible
+  but off the board: queued enemies cannot act, be targeted or be damaged.
+- **Adjacent rooms** are rooms that follow each other on a route (Junction–Corridor,
+  Corridor–Reactor Hall, Junction–Aux Bay).
+- **Depth** of a place is its number of steps to the core along its route (Reactor Hall
+  and the sub-core are depth 1, the Junction depth 3). **Board order**, used for every
+  "in order" rule below, is innermost first: the core, then each depth outward; at equal
+  depth the core branch comes before the sub-core branch; front to back within a place.
+  Currently: core, Reactor Hall, sub-core, Corridor, Aux Bay, Junction.
 
 ## 3. Units
 
@@ -47,152 +66,282 @@ seeded streams in the state: `map` (battle selection), `deck` (shuffles), `rewar
 | `hp` / `max_hp` | Dies at 0 or below. Heals cap at `max_hp`. |
 | `attack` | Damage per hit. 0 means the unit never attacks. |
 | `armor` | Reduces **every** hit by this much (min 0). |
-| `shield` | Damage shield: each point absorbs one whole hit, then is spent. |
-| `period` / `countdown` | Countdown is visible. It ticks down by 1 each round; at 0 the unit acts and resets to `period`. Period 1 = acts every round. |
-| `hold` | Never advances (artillery, beacons). Can still be vented. |
-| `squad` | Crew: +`squad` attack per *other* crew in the same compartment. |
-| `behaviors` | What the unit does when it acts, performed in listed order. |
-| `growth` | Enemy: gains this much attack and hp (and max hp) at every round's upkeep. |
+| `shield` | Soaks damage point for point, after armor. Capped at `max_shield` (3). |
+| `keywords` | See below. |
+| `squad` | Crew: +`squad` attack per *other* crew in the same room. |
+| `behaviors` | What the unit does every round, in listed order. Default `[attack]`. |
+| `cycle` | Optional `{every, label, behaviors}`: a visible countdown (`cycle_timer`) for the few things where waiting is the point — artillery `reload`, boss `wind-up`. |
+| `route` | Enemy: `core`, `sub_core` or `weaker` (§5). |
 | `on_death` | Effect resolved the moment the unit dies. |
 
-A newly placed unit (deployed crew, spawned enemy) starts with `countdown = period`.
+**Rounds, not countdowns.** Every unit acts every round. A unit with a `cycle` also
+decrements `cycle_timer` at each of its turns; when it reaches 0 it performs the cycle's
+behaviors (after its normal ones) and resets to `every`. A new unit starts with
+`cycle_timer = every`, so a reload-2 mortar fires on its second round on the board.
 
 **Behaviors**
 
-- `melee`: hit the front opposing unit in the unit's compartment. An enemy in a core zone
-  hits the core instead. Nothing to hit → nothing happens.
-- `cleave`: hit every opposing unit in the compartment (core zone: hit the core once).
-- `shell`: (enemy) hit the core from anywhere. Artillery.
-- `rally {amount}`: (enemy) every *other* enemy on the board on the same side gains
-  `amount` attack permanently.
+- `attack`: one strike according to the unit's keywords (below). Nothing to hit → nothing.
+- `sweep`: a strike that hits every target in the place (as if it had *sweep*).
 - `charge {amount}`: (crew) the core gains `amount` charge.
-- `summon {enemy, count}`: put `count` new enemies at the back of this side's airlock queue.
+- `summon {enemy, count}`: `count` new enemies join the back of the airlock queue.
 
-Crew always attack the front enemy, from any slot (**v0.1 choice**: no front-only melee;
-the front crew is simply the one that gets hit).
+**Strikes.** By default a crew strike hits the **front enemy in its own room**; an enemy
+strike hits the **front crew in its room**. An enemy in the **sub-core** hits the sub-core;
+an enemy in the **core** hits the core. An enemy in a room with no crew has nothing to hit.
 
-**Hits.** A hit of `n`: if the target has shield, one shield point is spent and the hit
-does nothing. Otherwise the target loses `max(0, n - armor)` hp. *Pierce* damage ignores
-both shield and armor. Card and core-ability damage are hits too, so armor and shield tax
-them.
+**Keywords**
 
-**Death.** A unit at 0 hp is removed at once (units behind close up), a `died` event is
-emitted, then its `on_death` resolves immediately and fully (depth-first) before
-anything else continues. `explode {amount}` hits every crew in the dying enemy's
-compartment for `amount` (in a core zone it hits the core). A dead unit that had not yet
-acted this phase does not act.
+| Keyword | Effect |
+|---|---|
+| `first_strike` | Crew: acts in the first-strike step, before enemies (§8). |
+| `artillery` | Crew: strikes the innermost place holding enemies, anywhere (core and sub-core included). Enemy: shells the core from wherever it is. |
+| `agile` | Crew: one free move per turn (§7). Enemy: slips past crew — advances even out of a room that holds crew (**v0.2 choice**, see below). |
+| `hold` | Never advances. |
+| `sweep` | Strikes hit every target in the place, not just the front one. |
+| `pierce` | Strikes ignore armor and shield. |
+| `snipe` | Strikes hit the back target instead of the front. |
+| `hunt` | Strikes hit the target with the lowest hp (front-most on ties). |
 
-## 4. Core
+Everyone in a room may strike, not just the front unit (**v0.2 choice**, as in v0.1): the
+front crew is simply the one that gets hit.
 
-- `hp` 30 for the whole run; loss at 0.
-- `charge`: starts each battle at `start_charge` (0), gains `charge_per_round` (1) at every
-  upkeep, capped at `max_charge` (10). Crew with `charge` behaviors add more.
-- **Core abilities** (`content/core_abilities.json`) are used during the player's turn,
-  pay charge, and act across space. Any number of uses per turn while charge lasts.
+**Agile enemies (v0.2 choice).** With only crew blocking advancement, one well-held
+Junction stopped every enemy and routing never mattered (first sim: greedy 100% at full
+hp, nothing ever reached either branch). Agile enemies — Mites, Sappers, Stalkers — slip
+past crew, so the branches behind the Junction need their own defense.
+
+**Hits.** A hit of `n`: armor reduces it to `max(0, n - armor)`, then shield soaks what is
+left point for point, then hp takes the rest. *Pierce* ignores armor and shield. Card,
+ability and module damage are hits too.
+
+**Death.** A unit at 0 hp is removed at once, a `died` event is emitted, then its
+`on_death` resolves fully before anything else continues. `explode {amount}` hits every
+crew in the dying enemy's room for `amount` (in the sub-core: the sub-core; in the core:
+the core). A dead unit that had not yet acted this round does not act.
+
+**Shield cap (v0.2 choice).** Unit shield and core shield both soak point for point and
+are capped at `max_shield` (3); gains beyond the cap are lost. No decay: a cap is one
+number to read, and since everything attacks every round, shields get spent anyway.
+(v0.1's "one point absorbs one whole hit" made a 1-energy Barrier cancel four hits; with
+it the greedy agent shielded its way to full hp.)
+
+## 4. Core and sub-core
+
+**Core.** `hp` 30 for the whole run; loss at 0. Enemies in the core strike it every round.
+`shield` (core shield) soaks damage like unit shield, capped at `max_shield`, reset
+to 0 each battle. `charge` starts each battle at `start_charge` (0), gains
+`charge_per_round` (1) at upkeep, capped at `max_charge` (10).
+
+**Core abilities** (`content/core_abilities.json`) are used during the player's turn and
+pay charge; any number per turn while charge lasts.
 
 | Ability | Cost | Target | Effect |
 |---|---|---|---|
-| Pulse | 3 | — | 3 damage to every enemy in compartment 1 and the core zone, both sides. |
-| Shield | 2 | compartment | Every crew there gains 1 shield. |
-| Vent | 2 | compartment or core zone | Push every enemy there one step outward. |
+| Pulse | 3 | — | 3 damage to every enemy at depth 0–1 (core, sub-core, Reactor Hall). |
+| Bulwark | 2 | room with crew | Every crew there gains 1 shield. |
+| Vent | 2 | place with enemies | Every enemy there moves one place back along its route. |
 
-**Vent / push out.** Enemies are pushed front to back: core zone → compartment 1,
-compartment k → k+1. Pushed enemies join the back of the destination. An enemy that
-cannot move — destination full, or already in the outermost compartment — stays and its
-countdown is delayed by 1 instead. (**v0.1 choice**: an earlier draft vented the outermost
-compartment back into the airlock; that let the core stall a battle forever for 2 charge a
-turn, so it was dropped.)
+**Vent / push back.** Each enemy moves to the previous place on its route, front to back,
+joining the back of the destination. An enemy in the entry room, or whose destination
+room is full, stays. Being pushed into a room springs its trap (§6).
 
-## 5. Cards
+**Sub-core.** Defined by the faction (`content/sub_cores.json`; the run's sub-core is
+`run.json` → `sub_core`). It has `hp` and a list of **capabilities** that apply only while
+it is **online**:
 
-- Energy `energy_per_turn` (3), refilled every turn. Hand: discard the whole hand at end of
-  turn, draw `hand_size` (5) at the start of each turn. Hand limit `max_hand` (10); draws
-  beyond it are lost. Empty draw pile → shuffle the discard pile in (`deck` stream).
-- **Crew cards** deploy a unit into a chosen compartment at a chosen position
-  (0..=current crew count; inserting pushes those behind back). The compartment must have
-  a free crew slot. Crew deploy in any compartment, even one holding enemies.
-- **Tactic cards** have a target kind: none, enemy unit, crew unit, compartment (any of
-  the 6), or zone (compartments + both core zones).
-- Played cards (crew or tactic) go to the discard pile and come round again. A crew card
-  is not tied to its unit.
-- Effects split by team (**v0.1 choice**, no friendly fire): damage/delay effects touch
-  enemies only, shield/heal/attack-buff effects touch crew only. A unit target applies to
-  that unit; a compartment/zone target applies to every matching unit there.
+| Capability | While online |
+|---|---|
+| `core_shield {amount}` | At upkeep, the core gains `amount` shield. |
+| `energy {amount}` | +`amount` energy at the start of each turn. |
+| `draw {count}` | +`count` cards drawn at the start of each turn. |
+| `turret_damage {amount}` | Every turret hits for +`amount`. |
+| `ability {ability}` | That core ability can only be used while the sub-core is online. |
 
-Effects: `damage`, `pierce`, `charge_damage` (damage equal to current charge, charge is
-not spent), `shield`, `heal`, `buff_attack`, `delay` (+countdown), `push_out`,
-`gain_charge`, `gain_energy`, `draw`, `damage_near_core`.
+The starter faction's sub-core is the **Shield Array** (12 hp): `core_shield 1` and
+`energy 1`. With it online the player has 4 energy a turn and the core regrows a shield
+point every round.
+
+- The sub-core goes **offline** the moment an enemy enters it (`sub_core_offline`).
+- Enemies in the sub-core strike its hp instead of the core. At 0 hp it is **breached**.
+- **Repair (v0.2 default: a clear round).** At upkeep, an offline sub-core with no enemy
+  in it and hp above 0 comes back online (`sub_core_online`). A breached sub-core stays
+  offline until a repair effect (`repair_sub_core`, e.g. the Field Repair card) gives it
+  hp again; it then comes online at once if no enemy is in it. Card or ability repair is
+  supported by the data (`repair_sub_core`), so other defaults are a content change.
+- Enemies in the sub-core do not stop there: like any enemy in a place without crew, they
+  advance into the core next round.
+- Hp and online state reset at the start of every battle; only core hp persists.
+
+## 5. Routing
+
+Every enemy has a `route` in data:
+
+- `core` — **core-seekers**: always take the core branch.
+- `sub_core` — **saboteurs**: always take the sub-core branch.
+- `weaker` — take the **less-defended** branch, decided at boarding.
+
+**Less-defended rule (v0.2 choice).** At the moment the enemy boards, each branch's
+**defense** is counted over the rooms only that branch has (Corridor + Reactor Hall vs.
+Aux Bay): 1 per crew plus 1 per installed module. The enemy takes the branch with lower
+defense; on a tie, the core branch.
+
+An enemy's `branch` is `null` while it waits in the airlock and is set when it boards
+(the `boarded` event carries it). It never changes afterwards. Push-back moves an enemy
+backwards along its own branch; it does not reroute.
+
+## 6. Sockets and modules
+
+Each room has one socket. **Module cards** install a module into a room's socket
+(`install` target: a room). Installing into an occupied socket replaces the old module
+(`module_removed`, then `module_installed`); installing the same module a socket already
+holds is not legal. Modules have no hp: enemies never strike them.
+
+| Module | Effect |
+|---|---|
+| Turret `{damage}` | Modules step: hits the front enemy in its room for `damage`. |
+| Trap `{damage, rearm}` | When an enemy enters its room (boarding, advancing, being pushed) and the trap is armed, it hits that enemy for `damage` and disarms for `rearm` rounds (`rearm_timer`, ticks down each modules step; 0 = armed). |
+| Shield emitter `{amount}` | Modules step: the front crew in its room gains `amount` shield. |
+
+## 7. Cards and the turn
+
+- Energy: `energy_per_turn` (3) plus sub-core energy, refilled every turn. Hand: the
+  whole hand is discarded at end of turn (`discarded`); draw `hand_size` (5, plus
+  sub-core draw) at the start of each turn. Hand limit `max_hand` (10); draws beyond it
+  are lost (`card_burned`). Empty draw pile → shuffle the discard in (`deck` stream).
+- Every energy payment emits `energy_spent`.
+- **Crew cards** deploy a unit into a room at a position (0..=current crew count;
+  inserting pushes those behind back). The room needs a free crew slot.
+- **Tactic cards** have a target kind: `none`, `enemy`, `crew`, `room`, or `place`
+  (rooms, sub-core, core).
+- **Module cards** target a room (its socket).
+- Played cards go to the discard pile and come round again.
+- Effects split by team (no friendly fire): damage effects touch enemies, support effects
+  touch crew.
+- **Moving crew**: `move_crew {unit, room, position}` moves a crew member to another
+  position in its room or into an adjacent room with a free slot. Costs 1 energy (`move_cost`);
+  an `agile` crew member's first move each turn is free.
+
+**No useless actions.** An action is legal only if at least one of its effects would
+change something: damage needs an enemy in the target; shield needs a crew below the cap;
+heal needs a wounded crew; charge needs room below `max_charge`; draw needs cards in the
+draw or discard pile; vent needs an enemy that can actually move; sub-core repair needs
+it damaged or offline; a move must end somewhere different.
+
+Effects: `damage`, `pierce`, `charge_damage` (damage = current charge, not spent),
+`shield`, `heal`, `buff_attack`, `push_back`, `gain_charge`, `gain_energy`, `draw`,
+`damage_near_core`, `repair_sub_core`, `core_shield`.
 
 The starter deck and reward pool are in `content/run.json`; card text in
-`content/cards.json`. The pool supports two builds:
+`content/cards.json`. Build taxes in the pool:
 
-- **Swarm** — cheap `squad` crew (Cadet, Pack Leader), Rally Cry, Muster: fill
-  compartments wide and let squad bonuses stack.
-- **Core-charging** — Reactor Tech (`charge 2`), Overcharge, Arc Lance (damage = charge):
-  feed the core, spend it on Pulse/Vent/Shield and Arc Lance.
+- **Swarm** — cheap `squad` crew (Cadet, Pack Leader) and Rally Cry: stack a room four
+  deep. Taxed by crew slots and by `weaker` enemies avoiding the stacked branch.
+- **Core-charging** — Reactor Tech, Overcharge, Arc Lance: feed charge, spend it on
+  Pulse/Vent/Bulwark and Arc Lance. Taxed by slow tempo and fragile charge crew.
+- **Sockets** — Turret Kit, Snare Mine, Shield Emitter: board presence that counts as
+  defense for routing but cannot block an enemy from advancing.
 
-## 6. Battles, waves and intent
+**Starter set (10):** Deckhand ×2, Marine ×2, Technician, Blaster Shot ×2, Barrier,
+Turret Kit, Snare Mine. **Reward pool (12):** Cadet, Pack Leader, Rally Cry, Reactor Tech,
+Overcharge, Arc Lance, Sharpshooter (artillery), Scout (first strike, agile), Flamer
+(sweep), Shield Emitter, Field Repair, Piercing Round.
 
-A battle is a fixed list of waves (`content/battles.json`). Each wave lists enemies per
-side and a `delay`: the number of rounds after the previous wave (or battle start) at
-whose end it arrives. The next wave — its enemies, sides and timer — is always visible in
-the state (`battle.waves`, `battle.next_wave`, `battle.wave_timer`).
+**Enemies (9):**
 
-**Early call (v0.1 choice):** if at the wave step there are no enemies anywhere (board,
-core zones, airlocks), the next wave arrives now regardless of its timer — no dead turns.
+| Enemy | hp / atk | Route | Notes |
+|---|---|---|---|
+| Raider | 9 / 3 | core | — |
+| Mite | 4 / 2 | weaker | agile |
+| Sapper | 8 / 3 | sub_core | agile |
+| Plated Hulk | 16 / 4 | core | armor 2 |
+| Warden | 8 / 3 | weaker | shield 3 |
+| Stalker | 8 / 4 | weaker | hunt, agile |
+| Siege Mortar | 10 / 4 | core | hold, artillery, reload 2 |
+| Volatile Drone | 6 / 3 | sub_core | explodes for 3 on death |
+| Dreadnought (boss) | 60 / 5 | core | armor 1; wind-up 3: sweep + summon 2 Mites |
 
-The battle is **won** as soon as every wave has arrived and no enemy remains anywhere.
-This is checked after every player action and at the end of every round.
+## 8. Battles, waves and the round
 
-## 7. Turn structure
+A battle is a fixed list of waves (`content/battles.json`): `delay` (rounds after the
+previous wave or battle start, at whose end it arrives) and `enemies`. The next wave and
+its timer are always visible (`battle.waves`, `battle.next_wave`, `battle.wave_timer`).
+**Early call:** if at the waves step no enemy is anywhere (board or airlock), the next
+wave arrives now regardless of its timer.
 
-Each turn: the player plays cards and core abilities in any order, then ends the turn.
-Ending the turn resolves one **round**, in this exact order:
+The battle is **won** as soon as every wave has arrived and no enemy remains anywhere;
+checked after every player action and at the end of every round.
 
-1. **Discard** the hand.
-2. **Tick**: every unit on the board (compartments and core zones; not airlocks) loses 1
-   countdown (minimum 0).
-3. **Crew phase**: crew with countdown 0 act, then reset to `period`.
-4. **Enemy phase**: enemies with countdown 0 act, then reset to `period`.
-5. **Advance**: an enemy without `hold` moves one step inward if its compartment holds no
-   living crew and the destination has room: compartment k → k−1, compartment 1 → core
-   zone. Each side is processed from the core outward (so a vacated space can be filled by
-   the enemy behind in the same step), front to back within a compartment. Each enemy
-   moves at most one step. Movers join the back of the destination.
-6. **Waves**: the wave timer drops by 1; at 0 (or early call) the next wave's enemies join
-   the back of their side's airlock queue, and the timer is set to the following wave's
-   delay.
-7. **Boarding**: on each side, airlock enemies board the outermost compartment from the
-   front of the queue while it has room.
-8. **Upkeep**: every enemy on the board with `growth` grows; the core gains charge.
-9. **Victory check**, then the next turn starts: energy refills, draw `hand_size`.
+Each turn the player plays cards, uses core abilities and moves crew in any order, then
+ends the turn. Ending the turn resolves one **round**:
 
-**Acting order inside phases 3 and 4** is board order: outermost compartment first; at the
-same depth port before starboard; front to back within a compartment; core zones last
-(port then starboard). The order is fixed from a snapshot taken at the start of the phase:
-units that die before their slot are skipped, units moved during the phase still act in
-their snapshot slot, and units created during the phase (summons) do not act this round.
+1. **Discard** the hand (`discarded`).
+2. **First strike**: crew with `first_strike` act, in board order.
+3. **Enemies** act, in board order (innermost place first, front to back).
+4. **Crew** without first strike act, same order.
+5. **Modules**, in board order: turrets fire, shield emitters charge, traps tick their
+   rearm timer.
+6. **Advancement**: every enemy without `hold` in a place with no crew (or that is
+   `agile`) moves one place along its route, if the destination has room (rooms: `enemy_slots`; sub-core and core
+   unlimited). Processed in board order, so a space vacated further in can be filled the
+   same step; each enemy moves at most once. Movers join the back. Entering a room can
+   spring its trap; entering the sub-core takes it offline.
+7. **Waves and boarding**: the wave timer drops by 1; at 0 (or early call) the next
+   wave's enemies join the back of the airlock queue. Then enemies board the entry room
+   from the front of the queue while it has room, each declaring its branch (§5).
+8. **Upkeep**: sub-core repair check, then sub-core `core_shield`; the core gains charge.
+9. **Victory check**, then the next turn: energy refills, agile moves reset, cards drawn.
 
-**Mid-resolution spawns** only happen via `summon`; summoned enemies go to the airlock
-queue and board at step 7 of the same round, with `countdown = period`.
+Acting order inside steps 2–5 is fixed from a snapshot at the start of the step: units
+that die first are skipped, units created during the step (summons) do not act this round.
 
 **Loss** is immediate: the moment core hp reaches 0 the run is lost and resolution stops.
 
-## 8. API
+## 9. API
 
-`corelight-core` (and `corelight-wasm` as JSON strings):
+`corelight-core` (and `corelight-wasm`, JSON strings):
 
 - `new_run(seed) -> state`
-- `legal_actions(state) -> [action]` — duplicates of the same card in hand are listed once
-  (first hand index).
+- `legal_actions(state) -> [action]` — duplicates of the same card in hand are listed
+  once (first hand index); actions with no useful target are not listed (§7).
 - `apply(state, action) -> (state, events)` — errors on an illegal action.
-- `preview_end_turn(state) -> (state, events)` — exactly `apply(state, end_turn)`: the
-  deterministic outcome of ending the turn now, including the next turn's draw.
+- `preview_end_turn(state) -> (state, events)` — the round resolved by ending the turn
+  now, **stopping before the next turn starts** (no energy refill, no draw), so it never
+  reveals hidden cards. If the round wins the battle the reward offer is included.
 
-Actions (`"type"`): `play_card {hand_index, target}`, `use_ability {ability_index, target}`,
-`end_turn`, `choose_reward {index}`, `skip_reward`.
-Targets (`"kind"`): `none`, `unit {id}`, `zone {side, zone}`, `slot {side, compartment,
-position}`.
-Events are a typed list (`"type"`): see `Event` in `crates/corelight-core/src/event.rs`
-(battle_started, turn_started, card_drawn, card_played, ability_used, deployed, attacked,
-damaged, shield_absorbed, died, core_hit, moved, wave_arrived, boarded, grew, ...).
+Actions (`"type"`): `play_card {hand_index, target}`, `use_ability {ability_index,
+target}`, `move_crew {unit, room, position}`, `end_turn`, `choose_reward {index}`,
+`skip_reward`.
+Targets (`"kind"`): `none`, `unit {id}`, `place {place}`, `slot {room, position}`.
+Places: `{"room": i}`, `"sub_core"`, `"core"`.
+
+**Seeds in JSON.** `state.seed` and every RNG stream field are JSON **strings** (decimal),
+so they survive JavaScript's 53-bit numbers. Each stream is
+`{"seed": "<64 hex chars>", "stream": "<u64>", "word_pos": "<u128>"}`.
+
+Events are a typed list (`"type"`): see `Event` in `crates/corelight-core/src/event.rs`.
+New in v0.2: `discarded {cards}` (end-of-turn hand), `energy_spent {amount, energy}`
+(every card or move payment), `crew_moved`, `boarded {unit, room, branch}`,
+`cycle_fired {unit, label}`, `module_installed / module_removed / module_fired`,
+`trap_sprung / trap_rearmed`, `core_shield_gained / core_shield_absorbed`,
+`sub_core_hit / sub_core_breached / sub_core_offline / sub_core_online /
+sub_core_repaired`. `shield_absorbed` now carries `amount`.
+
+### wasm (`corelight-wasm`)
+
+All functions take and return JSON strings; errors are thrown as JS strings.
+
+| Function | Returns |
+|---|---|
+| `version()` | crate version string |
+| `content()` | all content JSON (config incl. `layout`, cards, enemies, core abilities, sub-cores, battles, run) |
+| `new_run(seed: string)` | state JSON; `seed` is a decimal `u64` string (`"12345"`) |
+| `legal_actions(state)` | action array JSON |
+| `apply(state, action)` | `Outcome` object: `.state` (state JSON) and `.events` (event array JSON), separate fields |
+| `preview_end_turn(state)` | `Outcome`, same shape; stops before the next draw |
+
+`Outcome` is a wasm-bindgen class: read both fields, then call `.free()` (or let the
+FinalizationRegistry collect it). Pass `.state` straight back into the next call.
+The board for rendering is `state.battle.board`: `rooms[]` (each `crew`, `enemies`,
+`socket`), `sub_core` (`hp`, `online`, `enemies`), `core_zone`, `airlock`, `routes`
+(places per branch) and `order` (board order).

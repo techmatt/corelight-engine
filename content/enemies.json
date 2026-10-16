@@ -1,50 +1,50 @@
 [
   {
     "id": "raider", "name": "Raider",
-    "text": "Basic boarder.",
-    "hp": 6, "attack": 2
+    "text": "Core-seeker.",
+    "hp": 9, "attack": 3, "route": "core"
   },
   {
     "id": "mite", "name": "Mite",
-    "text": "Swarm: weak, comes in numbers.",
-    "hp": 2, "attack": 1
+    "text": "Swarm. Agile: slips past crew. Takes the less-defended branch.",
+    "hp": 4, "attack": 2, "keywords": ["agile"], "route": "weaker"
+  },
+  {
+    "id": "sapper", "name": "Sapper",
+    "text": "Saboteur: heads for the sub-core. Agile: slips past crew.",
+    "hp": 8, "attack": 3, "keywords": ["agile"], "route": "sub_core"
   },
   {
     "id": "hulk", "name": "Plated Hulk",
-    "text": "Armor 2: every hit does 2 less. Acts every 2 rounds.",
-    "hp": 12, "attack": 4, "armor": 2, "period": 2
+    "text": "Core-seeker. Armor 2: every hit does 2 less.",
+    "hp": 16, "attack": 4, "armor": 2, "route": "core"
   },
   {
     "id": "warden", "name": "Warden",
-    "text": "Shield 2: absorbs the first two hits.",
-    "hp": 6, "attack": 2, "shield": 2
+    "text": "Shield 3. Takes the less-defended branch.",
+    "hp": 8, "attack": 3, "shield": 3, "route": "weaker"
   },
   {
-    "id": "polyp", "name": "Spore Polyp",
-    "text": "Growth: +1 attack and +2 hp every round.",
-    "hp": 4, "attack": 1, "growth": { "attack": 1, "hp": 2 }
-  },
-  {
-    "id": "volatile", "name": "Volatile Drone",
-    "text": "On death: 3 damage to every crew in its compartment.",
-    "hp": 4, "attack": 2, "on_death": { "type": "explode", "amount": 3 }
+    "id": "stalker", "name": "Stalker",
+    "text": "Hunt: strikes the weakest crew in its room. Agile. Takes the less-defended branch.",
+    "hp": 8, "attack": 4, "keywords": ["hunt", "agile"], "route": "weaker"
   },
   {
     "id": "mortar", "name": "Siege Mortar",
-    "text": "Hold. Every 2 rounds: shells the core for 3.",
-    "hp": 8, "attack": 3, "period": 2, "hold": true,
-    "behaviors": [{ "type": "shell" }]
+    "text": "Hold, artillery. Reload 2: every second round, shells the core for 4.",
+    "hp": 10, "attack": 4, "keywords": ["hold", "artillery"], "route": "core",
+    "behaviors": [],
+    "cycle": { "every": 2, "label": "reload", "behaviors": [{ "type": "attack" }] }
   },
   {
-    "id": "beacon", "name": "Signal Beacon",
-    "text": "Hold. Every 2 rounds: every other enemy on its side gains 1 attack.",
-    "hp": 6, "attack": 0, "period": 2, "hold": true,
-    "behaviors": [{ "type": "rally", "amount": 1 }]
+    "id": "volatile", "name": "Volatile Drone",
+    "text": "Saboteur. On death: 3 damage to every crew in its room.",
+    "hp": 6, "attack": 3, "route": "sub_core", "on_death": { "type": "explode", "amount": 3 }
   },
   {
     "id": "dreadnought", "name": "Dreadnought",
-    "text": "Boss. Armor 1. Every 2 rounds: cleaves its compartment and summons 2 Mites.",
-    "hp": 45, "attack": 4, "armor": 1, "period": 2, "boss": true,
-    "behaviors": [{ "type": "cleave" }, { "type": "summon", "enemy": "mite", "count": 2 }]
+    "text": "Boss. Core-seeker, armor 1. Wind-up 3: sweeps its place and summons 2 Mites.",
+    "hp": 60, "attack": 5, "armor": 1, "boss": true, "route": "core",
+    "cycle": { "every": 3, "label": "wind-up", "behaviors": [{ "type": "sweep" }, { "type": "summon", "enemy": "mite", "count": 2 }] }
   }
 ]
