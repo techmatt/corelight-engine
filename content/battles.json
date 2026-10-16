@@ -1,0 +1,58 @@
+[
+  {
+    "id": "breach_drill", "name": "Breach Drill",
+    "waves": [
+      { "delay": 1, "port": ["raider", "raider"] },
+      { "delay": 3, "starboard": ["raider", "mite", "mite"] },
+      { "delay": 3, "port": ["raider", "volatile"], "starboard": ["raider"] }
+    ]
+  },
+  {
+    "id": "mite_tide", "name": "Mite Tide",
+    "waves": [
+      { "delay": 1, "starboard": ["mite", "mite", "mite"] },
+      { "delay": 2, "port": ["mite", "mite", "mite", "mite"] },
+      { "delay": 3, "port": ["raider"], "starboard": ["mite", "mite", "raider"] }
+    ]
+  },
+  {
+    "id": "armored_push", "name": "Armored Push",
+    "waves": [
+      { "delay": 1, "port": ["raider", "warden"] },
+      { "delay": 3, "starboard": ["hulk", "raider"] },
+      { "delay": 3, "port": ["hulk"], "starboard": ["warden", "volatile"] }
+    ]
+  },
+  {
+    "id": "spore_bloom", "name": "Spore Bloom",
+    "waves": [
+      { "delay": 1, "starboard": ["polyp", "raider"] },
+      { "delay": 3, "port": ["polyp", "mite", "mite"] },
+      { "delay": 3, "port": ["volatile"], "starboard": ["polyp", "warden"] }
+    ]
+  },
+  {
+    "id": "siege_line", "name": "Siege Line",
+    "waves": [
+      { "delay": 1, "port": ["mortar", "raider"] },
+      { "delay": 3, "starboard": ["hulk", "warden"] },
+      { "delay": 3, "port": ["raider", "volatile"], "starboard": ["mortar", "mite", "mite"] }
+    ]
+  },
+  {
+    "id": "signal_storm", "name": "Signal Storm",
+    "waves": [
+      { "delay": 1, "starboard": ["beacon", "mite", "mite"] },
+      { "delay": 3, "port": ["raider", "polyp", "raider"] },
+      { "delay": 3, "port": ["warden"], "starboard": ["hulk", "volatile"] }
+    ]
+  },
+  {
+    "id": "dreadnought", "name": "Dreadnought",
+    "waves": [
+      { "delay": 1, "port": ["raider", "raider"], "starboard": ["mite", "mite"] },
+      { "delay": 3, "starboard": ["dreadnought"] },
+      { "delay": 4, "port": ["mortar", "warden"] }
+    ]
+  }
+]

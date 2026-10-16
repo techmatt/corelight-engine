@@ -1,0 +1,26 @@
+[
+  {
+    "id": "pulse",
+    "name": "Pulse",
+    "cost": 3,
+    "text": "3 damage to every enemy in compartment 1 and the core zone, both sides.",
+    "target": "none",
+    "effects": [{ "type": "damage_near_core", "amount": 3 }]
+  },
+  {
+    "id": "shield",
+    "name": "Shield",
+    "cost": 2,
+    "text": "Every crew in a compartment gains 1 shield.",
+    "target": "compartment",
+    "effects": [{ "type": "shield", "amount": 1 }]
+  },
+  {
+    "id": "vent",
+    "name": "Vent",
+    "cost": 2,
+    "text": "Push every enemy in a compartment or core zone one step outward.",
+    "target": "zone",
+    "effects": [{ "type": "push_out" }]
+  }
+]

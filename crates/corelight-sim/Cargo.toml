@@ -8,3 +8,5 @@ license.workspace = true
 [dependencies]
 corelight-core.workspace = true
 serde_json.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true

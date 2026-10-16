@@ -1,0 +1,95 @@
+[
+  {
+    "id": "deckhand", "name": "Deckhand", "cost": 1,
+    "text": "Crew. 4 hp, 2 attack.",
+    "crew": { "hp": 4, "attack": 2 }
+  },
+  {
+    "id": "marine", "name": "Marine", "cost": 2,
+    "text": "Crew. 9 hp, 3 attack.",
+    "crew": { "hp": 9, "attack": 3 }
+  },
+  {
+    "id": "technician", "name": "Technician", "cost": 1,
+    "text": "Crew. 3 hp, 1 attack. When it acts: +1 core charge.",
+    "crew": { "hp": 3, "attack": 1, "behaviors": [{ "type": "melee" }, { "type": "charge", "amount": 1 }] }
+  },
+  {
+    "id": "blaster_shot", "name": "Blaster Shot", "cost": 1,
+    "text": "Deal 4 damage to an enemy.",
+    "tactic": { "target": "enemy", "effects": [{ "type": "damage", "amount": 4 }] }
+  },
+  {
+    "id": "barrier", "name": "Barrier", "cost": 1,
+    "text": "Every crew in a compartment gains 1 shield.",
+    "tactic": { "target": "compartment", "effects": [{ "type": "shield", "amount": 1 }] }
+  },
+  {
+    "id": "patch_up", "name": "Patch Up", "cost": 1,
+    "text": "Heal a crew 5. Draw 1.",
+    "tactic": { "target": "crew", "effects": [{ "type": "heal", "amount": 5 }, { "type": "draw", "count": 1 }] }
+  },
+
+  {
+    "id": "cadet", "name": "Cadet", "cost": 1,
+    "text": "Crew. 3 hp, 1 attack. Squad 1: +1 attack per other crew in its compartment.",
+    "crew": { "hp": 3, "attack": 1, "squad": 1 }
+  },
+  {
+    "id": "pack_leader", "name": "Pack Leader", "cost": 2,
+    "text": "Crew. 6 hp, 2 attack. Squad 2.",
+    "crew": { "hp": 6, "attack": 2, "squad": 2 }
+  },
+  {
+    "id": "rally_cry", "name": "Rally Cry", "cost": 1,
+    "text": "Every crew in a compartment gains 2 attack.",
+    "tactic": { "target": "compartment", "effects": [{ "type": "buff_attack", "amount": 2 }] }
+  },
+  {
+    "id": "muster", "name": "Muster", "cost": 0,
+    "text": "Draw 2.",
+    "tactic": { "target": "none", "effects": [{ "type": "draw", "count": 2 }] }
+  },
+
+  {
+    "id": "reactor_tech", "name": "Reactor Tech", "cost": 2,
+    "text": "Crew. 5 hp, 1 attack. When it acts: +2 core charge.",
+    "crew": { "hp": 5, "attack": 1, "behaviors": [{ "type": "melee" }, { "type": "charge", "amount": 2 }] }
+  },
+  {
+    "id": "overcharge", "name": "Overcharge", "cost": 1,
+    "text": "+3 core charge.",
+    "tactic": { "target": "none", "effects": [{ "type": "gain_charge", "amount": 3 }] }
+  },
+  {
+    "id": "arc_lance", "name": "Arc Lance", "cost": 1,
+    "text": "Deal damage equal to core charge to an enemy (charge is not spent).",
+    "tactic": { "target": "enemy", "effects": [{ "type": "charge_damage" }] }
+  },
+
+  {
+    "id": "heavy_trooper", "name": "Heavy Trooper", "cost": 3,
+    "text": "Crew. 14 hp, 4 attack, 1 armor.",
+    "crew": { "hp": 14, "attack": 4, "armor": 1 }
+  },
+  {
+    "id": "flamer", "name": "Flamer", "cost": 2,
+    "text": "Crew. 5 hp, 2 attack. Cleave: hits every enemy in its compartment.",
+    "crew": { "hp": 5, "attack": 2, "behaviors": [{ "type": "cleave" }] }
+  },
+  {
+    "id": "frag_grenade", "name": "Frag Grenade", "cost": 1,
+    "text": "Deal 3 damage to every enemy in a compartment.",
+    "tactic": { "target": "compartment", "effects": [{ "type": "damage", "amount": 3 }] }
+  },
+  {
+    "id": "piercing_round", "name": "Piercing Round", "cost": 1,
+    "text": "Deal 6 pierce damage to an enemy (ignores armor and shield).",
+    "tactic": { "target": "enemy", "effects": [{ "type": "pierce", "amount": 6 }] }
+  },
+  {
+    "id": "stasis_field", "name": "Stasis Field", "cost": 1,
+    "text": "Delay every enemy in a compartment or core zone by 2.",
+    "tactic": { "target": "zone", "effects": [{ "type": "delay", "amount": 2 }] }
+  }
+]

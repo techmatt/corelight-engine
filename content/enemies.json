@@ -1,0 +1,50 @@
+[
+  {
+    "id": "raider", "name": "Raider",
+    "text": "Basic boarder.",
+    "hp": 6, "attack": 2
+  },
+  {
+    "id": "mite", "name": "Mite",
+    "text": "Swarm: weak, comes in numbers.",
+    "hp": 2, "attack": 1
+  },
+  {
+    "id": "hulk", "name": "Plated Hulk",
+    "text": "Armor 2: every hit does 2 less. Acts every 2 rounds.",
+    "hp": 12, "attack": 4, "armor": 2, "period": 2
+  },
+  {
+    "id": "warden", "name": "Warden",
+    "text": "Shield 2: absorbs the first two hits.",
+    "hp": 6, "attack": 2, "shield": 2
+  },
+  {
+    "id": "polyp", "name": "Spore Polyp",
+    "text": "Growth: +1 attack and +2 hp every round.",
+    "hp": 4, "attack": 1, "growth": { "attack": 1, "hp": 2 }
+  },
+  {
+    "id": "volatile", "name": "Volatile Drone",
+    "text": "On death: 3 damage to every crew in its compartment.",
+    "hp": 4, "attack": 2, "on_death": { "type": "explode", "amount": 3 }
+  },
+  {
+    "id": "mortar", "name": "Siege Mortar",
+    "text": "Hold. Every 2 rounds: shells the core for 3.",
+    "hp": 8, "attack": 3, "period": 2, "hold": true,
+    "behaviors": [{ "type": "shell" }]
+  },
+  {
+    "id": "beacon", "name": "Signal Beacon",
+    "text": "Hold. Every 2 rounds: every other enemy on its side gains 1 attack.",
+    "hp": 6, "attack": 0, "period": 2, "hold": true,
+    "behaviors": [{ "type": "rally", "amount": 1 }]
+  },
+  {
+    "id": "dreadnought", "name": "Dreadnought",
+    "text": "Boss. Armor 1. Every 2 rounds: cleaves its compartment and summons 2 Mites.",
+    "hp": 45, "attack": 4, "armor": 1, "period": 2, "boss": true,
+    "behaviors": [{ "type": "cleave" }, { "type": "summon", "enemy": "mite", "count": 2 }]
+  }
+]

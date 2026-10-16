@@ -1,0 +1,21 @@
+{
+  "starter_deck": [
+    "deckhand", "deckhand", "deckhand",
+    "marine", "marine",
+    "technician",
+    "blaster_shot", "blaster_shot",
+    "barrier",
+    "patch_up"
+  ],
+  "reward_pool": [
+    "cadet", "pack_leader", "rally_cry", "muster",
+    "reactor_tech", "overcharge", "arc_lance",
+    "heavy_trooper", "flamer", "frag_grenade", "piercing_round", "stasis_field"
+  ],
+  "battle_tiers": [
+    ["breach_drill", "mite_tide"],
+    ["armored_push", "spore_bloom"],
+    ["siege_line", "signal_storm"],
+    ["dreadnought"]
+  ]
+}

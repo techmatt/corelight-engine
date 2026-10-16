@@ -29,6 +29,8 @@ name = "corelight-sim"
 version = "0.1.0"
 dependencies = [
  "corelight-core",
+ "rand",
+ "rand_chacha",
  "serde_json",
 ]
 
@@ -37,6 +39,7 @@ name = "corelight-wasm"
 version = "0.1.0"
 dependencies = [
  "corelight-core",
+ "serde",
  "serde_json",
  "wasm-bindgen",
 ]

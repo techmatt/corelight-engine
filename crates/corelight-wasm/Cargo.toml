@@ -10,5 +10,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 corelight-core.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = "0.2"

@@ -1,0 +1,13 @@
+{
+  "compartments_per_side": 3,
+  "crew_slots": 3,
+  "enemy_slots": 3,
+  "core_hp": 30,
+  "start_charge": 0,
+  "charge_per_round": 1,
+  "max_charge": 10,
+  "energy_per_turn": 3,
+  "hand_size": 5,
+  "max_hand": 10,
+  "reward_choices": 3
+}
